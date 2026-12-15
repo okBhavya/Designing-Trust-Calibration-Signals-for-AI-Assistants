@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CalibrAI teaser</title>
+<style>
+  :root {
+    --bg: #070b14; --card: #0f1724; --line: rgba(150, 178, 214, 0.16);
+    --text: #e8edf3; --muted: #8b98a8; --blue: #5b9be0; --teal: #3fbfae;
+    --high: #62c98d; --med: #e3b04f; --low: #f08a6c;
+    --display: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    --body: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+  #frame { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--body); }
+  .abs { position: absolute; }
+  .full { position: absolute; inset: 0; }
+  .scene { position: absolute; inset: 0; display: none; will-change: transform, opacity, filter; }
+
+  /* background */
+  #dots-grid { position: absolute; inset: -80px; background-image: radial-gradient(rgba(150,178,214,0.13) 1.2px, transparent 1.3px); background-size: 44px 44px; }
+  .glow { position: absolute; width: 1400px; height: 1400px; border-radius: 50%; filter: blur(40px); }
+  #vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,0.62) 100%); pointer-events: none; }
+  #grain { position: absolute; inset: 0; width: 1920px; height: 1080px; mix-blend-mode: overlay; opacity: 0.5; image-rendering: pixelated; }
+  #flash { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, #ffffff 0%, #cfe6ff 35%, rgba(150,200,255,0) 75%); opacity: 0; }
+  #streak { position: absolute; top: -200px; width: 420px; height: 1480px; background: linear-gradient(90deg, rgba(120,180,255,0), rgba(190,225,255,0.55), rgba(120,180,255,0)); filter: blur(28px); transform: skewX(-18deg); opacity: 0; }
+
+  /* type */
+  .w { display: inline-block; white-space: pre; will-change: transform, opacity, filter; }
+  .kicker { font-family: var(--body); font-size: 22px; font-weight: 600; letter-spacing: 0.28em; text-transform: uppercase; color: var(--blue); }
+  .headline { font-family: var(--display); font-weight: 650; letter-spacing: -0.02em; line-height: 1.04; color: #f3f6fa; }
+  .sub { font-family: var(--body); font-size: 30px; line-height: 1.4; color: var(--muted); font-weight: 400; }
+  .hl-amber { color: var(--med); }
+  .hl-green { color: var(--high); }
+  .grad { color: #7fd3a5; }
+  .grad .l, .grad .w { background: linear-gradient(100deg, #7fb5f0 0%, #62c98d 70%, #8fe0b3 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .grad .l:last-child { background-position: 100% 0; }
+
+  /* logo */
+  .logo { position: absolute; left: 50%; top: 50%; display: flex; align-items: center; gap: 40px; transform: translate(-50%, -50%); }
+  .logo .dots { display: flex; gap: 15px; }
+  .logo .dot { width: 30px; height: 30px; border-radius: 50%; border: 5px solid var(--high); }
+  .logo .word { font-family: var(--display); font-weight: 650; font-size: 168px; letter-spacing: -0.02em; line-height: 1; white-space: nowrap; }
+  .logo .word .l { display: inline-block; }
+
+  /* cards */
+  .card { position: absolute; background: var(--card); border: 1px solid var(--line); border-radius: 30px; box-shadow: 0 40px 120px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.02) inset; }
+  .ui { position: absolute; display: block; }
+  .float { border-radius: 18px; box-shadow: 0 24px 70px rgba(0,0,0,0.5), 0 0 0 1px rgba(150,178,214,0.14); }
+  .bubble { position: absolute; right: 52px; top: 44px; background: #1b2638; color: var(--text); font-size: 30px; padding: 18px 30px; border-radius: 26px; }
+  .answer { position: absolute; left: 56px; top: 146px; width: 1000px; font-size: 32px; line-height: 1.45; color: var(--text); }
+  .caret { display: inline-block; width: 3px; height: 34px; background: var(--blue); vertical-align: -6px; margin-left: 3px; }
+  .pcard { position: absolute; background: #fff; border-radius: 22px; padding: 22px; box-shadow: 0 30px 90px rgba(0,0,0,0.6); }
+  .pcard img { display: block; width: 100%; }
+  .plabel { position: absolute; left: 0; right: 0; text-align: center; font-size: 22px; letter-spacing: 0.26em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+
+  /* features */
+  .fcol { position: absolute; left: 150px; top: 300px; width: 700px; }
+  .fcol .headline { font-size: 82px; margin-top: 22px; }
+  .fcol .sub { margin-top: 28px; width: 640px; }
+  .fvis { position: absolute; left: 920px; top: 0; width: 1000px; height: 1080px; }
+  #progress { position: absolute; left: 150px; top: 880px; display: flex; gap: 12px; }
+  #progress .bar { width: 64px; height: 5px; border-radius: 3px; background: rgba(150,178,214,0.18); overflow: hidden; }
+  #progress .bar i { display: block; height: 100%; width: 0; background: var(--blue); }
+  .node { position: absolute; width: 350px; white-space: nowrap; height: 72px; border-radius: 18px; background: #101b2b; border: 1.5px solid var(--line); display: flex; align-items: center; gap: 16px; padding: 0 20px; font-size: 24px; }
+  .node .ico { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #3a4a60; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; flex: none; }
+  .node .lbl { font-weight: 600; color: var(--text); }
+  .node .st { font-size: 18px; color: var(--muted); margin-left: auto; }
+  .glowbar { position: absolute; height: 120px; border-radius: 60px; filter: blur(34px); }
+
+  /* architecture */
+  .anode { position: absolute; width: 370px; height: 150px; border-radius: 24px; background: #0f1a2a; border: 1.5px solid rgba(120,170,230,0.28); padding: 26px 28px; box-shadow: 0 24px 80px rgba(0,0,0,0.5); }
+  .anode .t { font-family: var(--display); font-size: 28px; white-space: nowrap; font-weight: 650; color: #f3f6fa; }
+  .anode .s { margin-top: 12px; font-size: 21px; color: var(--muted); }
+  .anode .n { position: absolute; top: -16px; left: 24px; font-size: 16px; letter-spacing: 0.2em; color: var(--blue); background: var(--bg); padding: 2px 10px; font-weight: 700; }
+  .chip { display: inline-block; padding: 14px 26px; border-radius: 40px; border: 1.5px solid rgba(98,201,141,0.45); color: #cfeedd; font-size: 24px; background: rgba(98,201,141,0.07); margin: 0 9px; }
+  .pulse { position: absolute; width: 16px; height: 16px; border-radius: 50%; margin: -8px 0 0 -8px; }
+
+  /* consent */
+  .optwin { position: absolute; left: 1000px; top: 220px; width: 800px; height: 640px; border-radius: 22px; overflow: hidden; background: #fff; box-shadow: 0 40px 120px rgba(0,0,0,0.6); }
+  .optwin img { position: absolute; left: 0; top: 0; width: 1232px; margin-left: -213px; }
+  .ripple { position: absolute; border-radius: 50%; border: 4px solid rgba(37,99,235,0.8); }
+</style>
+</head>
+<body>
+<div id="frame">
+  <div id="bg" class="full">
+    <div id="dots-grid"></div>
+    <div id="glowA" class="glow"></div>
+    <div id="glowB" class="glow"></div>
+    <div id="glowC" class="glow"></div>
+  </div>
+
+  <div id="cam" class="full">
+    <!-- 1 · hook -->
+    <div id="s1" class="scene">
+      <div class="logo" id="logo1">
+        <div class="dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+        <div class="word">Calibr<span class="grad">AI</span></div>
+      </div>
+      <div id="s1sub" class="abs kicker" style="left:0;right:0;top:640px;text-align:center;color:#9fb4cc;font-size:26px;letter-spacing:0.34em">Trust calibration signals for AI assistants</div>
+    </div>
+
+    <!-- 2 · problem -->
+    <div id="s2" class="scene">
+      <div id="q1" class="abs" style="left:0;right:0;top:250px;text-align:center">
+        <div class="sub" style="font-size:44px;color:#b4c0cf">“ChatGPT can make mistakes. Check important info.”</div>
+        <div class="kicker" style="margin-top:14px;font-size:18px;color:#6f8096">On-screen notice · ChatGPT</div>
+      </div>
+      <div id="q2" class="abs" style="left:0;right:0;top:420px;text-align:center">
+        <div class="sub" style="font-size:44px;color:#b4c0cf">“Claude is AI and can make mistakes.”</div>
+        <div class="kicker" style="margin-top:14px;font-size:18px;color:#6f8096">On-screen notice · Claude</div>
+      </div>
+      <div id="s2h" class="abs headline" style="left:0;right:0;top:640px;text-align:center;font-size:104px">But <span class="hl-amber">which</span> answers should you check?</div>
+    </div>
+
+    <!-- 3 · solution: one answer, checked -->
+    <div id="s3" class="scene">
+      <div id="s3h" class="abs" style="left:0;right:0;top:120px;text-align:center">
+        <div class="kicker">Introducing CalibrAI</div>
+        <div class="headline" style="font-size:88px;margin-top:20px">A confidence signal under the <span class="grad">AI’s answer</span>.</div>
+      </div>
+      <div id="chat" class="card" style="left:400px;top:380px;width:1120px;height:450px">
+        <div class="bubble">When was the Eiffel Tower completed?</div>
+        <div class="answer"><span id="typed"></span><span class="caret" id="caret"></span></div>
+        <div id="pillslot" class="abs" style="left:44px;top:282px;width:640px;height:130px">
+          <img id="pchecking" class="ui" src="assets/ui/checking.png">
+          <img id="phigh" class="ui" src="assets/ui/high.png">
+          <div id="pglow" class="abs" style="left:12px;top:6px;width:540px;height:50px;border-radius:30px;box-shadow:0 0 60px 18px rgba(98,201,141,0.55);opacity:0"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3b · platforms -->
+    <div id="s3b" class="scene">
+      <div id="s3bh" class="abs" style="left:0;right:0;top:150px;text-align:center">
+        <div class="kicker">ChatGPT · Claude · Gemini</div>
+        <div class="headline" style="font-size:88px;margin-top:20px">Works where you already ask.</div>
+      </div>
+      <div id="plat" class="abs" style="left:0;top:0;width:1920px;height:1080px;perspective:1600px">
+        <div class="pcard" id="pc0" style="left:80px;top:430px;width:570px"><img src="assets/platforms/chatgpt.png"><div class="plabel" style="bottom:-62px">ChatGPT</div></div>
+        <div class="pcard" id="pc1" style="left:675px;top:430px;width:570px"><img src="assets/platforms/claude.png"><div class="plabel" style="bottom:-62px">Claude</div></div>
+        <div class="pcard" id="pc2" style="left:1270px;top:430px;width:570px"><img src="assets/platforms/gemini.png"><div class="plabel" style="bottom:-62px">Gemini</div></div>
+      </div>
+    </div>
+
+    <!-- 4 · features -->
+    <div id="s4" class="scene">
+      <div id="f1" class="full">
+        <div class="fcol"><div class="kicker">01 · Verification</div><div class="headline">Five independent checks.</div><div class="sub">Each runs on its own, with its own time limit. Three of five are enough.</div></div>
+        <div class="fvis">
+          <svg id="f1svg" class="abs" style="left:0;top:0" width="1000" height="1080" viewBox="0 0 1000 1080"></svg>
+          <div id="f1ans" class="abs" style="left:70px;top:430px;width:150px;height:150px;border-radius:50%;background:#132238;border:2px solid rgba(91,155,224,0.6);display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:600;color:#cfe0f5">Answer</div>
+          <div id="f1nodes"></div>
+          <img id="f1pill" class="ui float" src="assets/ui/partial.png" style="left:250px;top:850px;width:600px">
+        </div>
+      </div>
+      <div id="f2" class="full">
+        <div class="fcol"><div class="kicker">02 · Confidence</div><div class="headline">High. Medium. Low.</div><div class="sub">From what the checks found, never from the model’s own confidence.</div></div>
+        <div class="fvis">
+          <div id="g0" class="glowbar" style="left:180px;top:300px;width:520px;background:rgba(98,201,141,0.30)"></div>
+          <div id="g1" class="glowbar" style="left:180px;top:480px;width:540px;background:rgba(227,176,79,0.28)"></div>
+          <div id="g2" class="glowbar" style="left:180px;top:660px;width:520px;background:rgba(240,138,108,0.28)"></div>
+          <img id="lv0" class="ui float" src="assets/ui/high.png" style="left:160px;top:300px;width:559px">
+          <img id="lv1" class="ui float" src="assets/ui/medium.png" style="left:160px;top:480px;width:597px">
+          <img id="lv2" class="ui float" src="assets/ui/low.png" style="left:160px;top:660px;width:554px">
+        </div>
+      </div>
+      <div id="f3" class="full">
+        <div class="fcol"><div class="kicker">03 · Explanation</div><div class="headline">Why this confidence?</div><div class="sub">Agreement, findings, issues and each check’s status, built from the actual results.</div></div>
+        <div class="fvis" style="perspective:1800px">
+          <div id="f3win" class="abs" style="left:110px;top:250px;width:760px;height:580px;overflow:hidden;border-radius:26px;background:var(--card);border:1px solid var(--line);box-shadow:0 40px 120px rgba(0,0,0,0.6)">
+            <img id="f3img" class="ui" src="assets/ui/high-expanded.png" style="left:0;top:0;width:760px">
+          </div>
+        </div>
+      </div>
+      <div id="f4" class="full">
+        <div class="fcol"><div class="kicker">04 · Honesty</div><div class="headline">Honest when it can’t tell.</div><div class="sub">Too few checks complete? It says so, and offers a retry.</div></div>
+        <div class="fvis">
+          <img id="f4a" class="ui float" src="assets/ui/unable.png" style="left:110px;top:400px;width:820px">
+          <img id="f4b" class="ui float" src="assets/ui/failed.png" style="left:110px;top:610px;width:700px">
+          <div id="f4ring" class="ripple" style="border-color:rgba(91,155,224,0.9)"></div>
+        </div>
+      </div>
+      <div id="progress"><div class="bar"><i></i></div><div class="bar"><i></i></div><div class="bar"><i></i></div><div class="bar"><i></i></div></div>
+    </div>
+
+    <!-- 5 · architecture -->
+    <div id="s5" class="scene">
+      <div id="s5h" class="abs" style="left:150px;top:140px">
+        <div class="kicker">Under the hood</div>
+        <div class="headline" style="font-size:82px;margin-top:20px">Built end to end.</div>
+      </div>
+      <svg id="archsvg" class="abs" style="left:0;top:0" width="1920" height="1080"></svg>
+      <div id="an0" class="anode" style="left:105px;top:440px"><div class="n">01</div><div class="t">Browser extension</div><div class="s">WXT · React · Shadow DOM</div></div>
+      <div id="an1" class="anode" style="left:545px;top:440px"><div class="n">02</div><div class="t">FastAPI backend</div><div class="s">SQLAlchemy · Alembic</div></div>
+      <div id="an2" class="anode" style="left:985px;top:440px"><div class="n">03</div><div class="t">Consistency engine</div><div class="s">Claims → verdicts → level</div></div>
+      <div id="an3" class="anode" style="left:1425px;top:440px"><div class="n">04</div><div class="t">5 independent samples</div><div class="s">Claude API · Haiku</div></div>
+      <div id="pulses"></div>
+      <div id="chips" class="abs" style="left:0;right:0;top:720px;text-align:center">
+        <span class="chip">5 independent checks</span><span class="chip">Quorum of 3</span><span class="chip">15 s limit per check</span><span class="chip">Retries with backoff</span>
+      </div>
+    </div>
+
+    <!-- 5b · consent -->
+    <div id="s5b" class="scene">
+      <div class="fcol" style="top:330px"><div class="kicker">Privacy</div><div class="headline" style="font-size:82px">Research only with your consent.</div><div class="sub">Off by default. Withdraw any time. Enforced by the server.</div></div>
+      <div id="optwin" class="optwin"><img id="optimg" src="assets/ui/options-research.png"><div id="optripple" class="ripple"></div></div>
+    </div>
+
+    <!-- 6 · reveal -->
+    <div id="s6" class="scene">
+      <div id="ring" class="abs" style="left:960px;top:470px;border-radius:50%;border:3px solid rgba(160,220,190,0.7)"></div>
+      <div class="logo" id="logo2" style="top:440px">
+        <div class="dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+        <div class="word">Calibr<span class="grad">AI</span></div>
+      </div>
+      <div id="tag" class="abs headline" style="left:0;right:0;top:600px;text-align:center;font-size:54px;font-weight:500;color:#dfe6ee">Know when to rely on AI, and when to check.</div>
+      <div id="foot" class="abs kicker" style="left:0;right:0;top:760px;text-align:center;font-size:21px;color:#7f90a6;letter-spacing:0.3em">Chrome extension for ChatGPT · Claude · Gemini</div>
+    </div>
+  </div>
+
+  <div id="streak"></div>
+  <div id="flash"></div>
+  <canvas id="grain" width="480" height="270"></canvas>
+  <div id="vignette"></div>
+</div>
+
+<script>
+// ---------------------------------------------------------------------------
+// Everything below is a pure function of time t (seconds): renderFrame(t) sets
+// every style, so any frame can be rendered on its own, in any order.
+// ---------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, p) => a + (b - a) * p;
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const eOut = (p) => 1 - Math.pow(1 - p, 3);
+const eIn = (p) => p * p * p;
+const eInOut = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+const eExpo = (p) => (p >= 1 ? 1 : 1 - Math.pow(2, -10 * p));
+const eBack = (p) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2); };
+
+function wrapWords(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const frag = document.createDocumentFragment();
+    for (const part of node.textContent.split(/(\s+)/)) {
+      if (!part) continue;
+      if (/^\s+$/.test(part)) { frag.appendChild(document.createTextNode(' ')); continue; }
+      const span = document.createElement('span');
+      span.className = 'w';
+      span.textContent = part;
+      frag.appendChild(span);
+    }
+    node.parentNode.replaceChild(frag, node);
+  }
+  return [...el.querySelectorAll('.w')];
+}
+function wrapLetters(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const frag = document.createDocumentFragment();
+    for (const ch of node.textContent) {
+      const span = document.createElement('span');
+      span.className = 'l';
+      span.textContent = ch;
+      frag.appendChild(span);
+    }
+    node.parentNode.replaceChild(frag, node);
+  }
+  return [...el.querySelectorAll('.l')];
+}
+function reveal(items, t, start, { stagger = 0.06, dur = 0.5, dy = 40, dx = 0, blur = 12 } = {}) {
+  items.forEach((el, i) => {
+    const p = eOut(prog(t, start + i * stagger, start + i * stagger + dur));
+    el.style.opacity = p;
+    el.style.transform = `translate(${(1 - p) * dx}px, ${(1 - p) * dy}px)`;
+    el.style.filter = p < 0.999 ? `blur(${(1 - p) * blur}px)` : 'none';
+  });
+}
+function show(el, on) { el.style.display = on ? 'block' : 'none'; return on; }
+function fx(el, { o = 1, x = 0, y = 0, s = 1, b = 0, rx = 0, ry = 0, extra = '' } = {}) {
+  el.style.opacity = o;
+  el.style.transform = `translate(${x}px, ${y}px) rotateX(${rx}deg) rotateY(${ry}deg) scale(${s}) ${extra}`;
+  el.style.filter = b > 0.05 ? `blur(${b}px)` : 'none';
+}
+// Scene in/out envelope: fades + zoom-blur on the way out.
+function envelope(t, a, b, inDur = 0.35, outDur = 0.32) {
+  const pin = eOut(prog(t, a, a + inDur));
+  const pout = eIn(prog(t, b - outDur, b));
+  return { o: Math.min(pin, 1 - pout), pin, pout };
+}
+
+// ---- build-time DOM -------------------------------------------------------
+const W = {};
+function setup() {
+  W.letters1 = wrapLetters($('logo1').querySelector('.word'));
+  W.dots1 = [...$('logo1').querySelectorAll('.dot')];
+  W.letters2 = wrapLetters($('logo2').querySelector('.word'));
+  W.dots2 = [...$('logo2').querySelectorAll('.dot')];
+  W.s1sub = wrapWords($('s1sub'));
+  W.s2h = wrapWords($('s2h'));
+  W.s3h = wrapWords($('s3h').querySelector('.headline'));
+  W.s3bh = wrapWords($('s3bh').querySelector('.headline'));
+  W.tag = wrapWords($('tag'));
+  W.s5h = wrapWords($('s5h').querySelector('.headline'));
+  W.fcols = ['f1', 'f2', 'f3', 'f4'].map((id) => {
+    const col = $(id).querySelector('.fcol');
+    return { kicker: col.querySelector('.kicker'), head: wrapWords(col.querySelector('.headline')), sub: col.querySelector('.sub') };
+  });
+  W.consent = { col: $('s5b').querySelector('.fcol') };
+  W.consent.kicker = W.consent.col.querySelector('.kicker');
+  W.consent.head = wrapWords(W.consent.col.querySelector('.headline'));
+  W.consent.sub = W.consent.col.querySelector('.sub');
+  W.chips = [...$('chips').querySelectorAll('.chip')];
+
+  // Logo: where the dots sit in the final lockup, so the hook can start them centred.
+
+  // F1 diagram: answer node -> five checks.
+  const svg = $('f1svg');
+  const nodes = $('f1nodes');
+  W.f1 = [];
+  const status = [
+    ['Completed', 'var(--high)', '✓'], ['Completed', 'var(--high)', '✓'], ['Completed', 'var(--high)', '✓'],
+    ['Completed', 'var(--high)', '✓'], ['Rate-limited', 'var(--low)', '✕'],
+  ];
+  for (let i = 0; i < 5; i++) {
+    const y = 210 + i * 120;
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', `M 220 505 C 340 505, 340 ${y + 36}, 460 ${y + 36}`);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', 'rgba(91,155,224,0.55)');
+    path.setAttribute('stroke-width', '3');
+    path.setAttribute('pathLength', '1');
+    path.setAttribute('stroke-dasharray', '1');
+    svg.appendChild(path);
+    const node = document.createElement('div');
+    node.className = 'node';
+    node.style.left = '460px';
+    node.style.top = `${y}px`;
+    node.innerHTML = `<div class="ico">${status[i][2]}</div><div class="lbl">Check ${i + 1}</div><div class="st">${status[i][0]}</div>`;
+    nodes.appendChild(node);
+    W.f1.push({ path, node, ico: node.querySelector('.ico'), st: node.querySelector('.st'), color: status[i][1] });
+  }
+
+  // Architecture connectors and pulses.
+  const asvg = $('archsvg');
+  W.arch = [];
+  for (let i = 0; i < 3; i++) {
+    const x1 = 105 + i * 440 + 370, x2 = 105 + (i + 1) * 440;
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', x1); line.setAttribute('x2', x2); line.setAttribute('y1', 515); line.setAttribute('y2', 515);
+    line.setAttribute('stroke', 'rgba(120,170,230,0.6)'); line.setAttribute('stroke-width', '3');
+    line.setAttribute('pathLength', '1'); line.setAttribute('stroke-dasharray', '1');
+    asvg.appendChild(line);
+    W.arch.push({ line, x1, x2 });
+  }
+  W.pulses = [];
+  for (let i = 0; i < 6; i++) {
+    const p = document.createElement('div');
+    p.className = 'pulse';
+    $('pulses').appendChild(p);
+    W.pulses.push(p);
+  }
+  W.anodes = [0, 1, 2, 3].map((i) => $(`an${i}`));
+
+  // Grain: deterministic noise per frame.
+  W.grain = $('grain').getContext('2d');
+  W.grainImg = W.grain.createImageData(480, 270);
+}
+
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6D2B79F5) >>> 0; let x = s; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+}
+
+// ---- timeline -------------------------------------------------------------
+const ANSWER = 'The Eiffel Tower was completed in 1889 for the Exposition Universelle in Paris.';
+const IMPACTS = [1.0, 11.0, 29.0];
+const CUTS = [3.0, 7.0, 12.9, 15.0, 17.0, 19.0, 21.0, 23.0, 27.0, 29.0];
+
+function renderFrame(t) {
+  // Camera: slow drift, plus a decaying shake on each impact.
+  let shx = 0, shy = 0;
+  for (const it of IMPACTS) {
+    const d = t - it;
+    if (d >= 0 && d < 0.45) { const a = (1 - d / 0.45) ** 2 * 9; shx += Math.sin(d * 70) * a; shy += Math.cos(d * 55) * a * 0.7; }
+  }
+  $('cam').style.transform = `translate(${Math.sin(t * 0.55) * 6 + shx}px, ${Math.cos(t * 0.43) * 4 + shy}px)`;
+
+  // Background glows: colour follows the story (blue, warning amber, green resolve).
+  const warm = prog(t, 3.0, 3.8) * (1 - prog(t, 6.6, 7.4));
+  const resolve = prog(t, 10.8, 11.6);
+  const finale = prog(t, 29.0, 29.6);
+  $('glowA').style.cssText = `left:${-300 + Math.sin(t * 0.3) * 120}px;top:${-500 + Math.cos(t * 0.25) * 80}px;background:radial-gradient(circle, rgba(${Math.round(lerp(46, 120, warm))},${Math.round(lerp(98, 90, warm))},${Math.round(lerp(170, 40, warm))},${0.42 + finale * 0.15}) 0%, rgba(0,0,0,0) 62%)`;
+  $('glowB').style.cssText = `left:${900 + Math.cos(t * 0.27) * 140}px;top:${200 + Math.sin(t * 0.33) * 90}px;background:radial-gradient(circle, rgba(${Math.round(lerp(30, 140, warm))},${Math.round(lerp(120, 95, warm) + resolve * 30)},${Math.round(lerp(120, 30, warm))},${0.26 + resolve * 0.06 + finale * 0.12}) 0%, rgba(0,0,0,0) 60%)`;
+  $('glowC').style.cssText = `left:${300 + Math.sin(t * 0.21) * 200}px;top:${500 + Math.cos(t * 0.19) * 60}px;width:1800px;height:900px;background:radial-gradient(ellipse, rgba(40,70,120,0.22) 0%, rgba(0,0,0,0) 65%)`;
+  $('dots-grid').style.transform = `translate(${(-t * 9) % 44}px, ${(-t * 4) % 44}px)`;
+  $('dots-grid').style.opacity = 0.55 + 0.25 * Math.sin(t * 0.7);
+
+  // Light streak on every cut.
+  let streak = null;
+  for (const c of CUTS) if (t >= c - 0.18 && t < c + 0.22) streak = prog(t, c - 0.18, c + 0.22);
+  if (streak !== null) { $('streak').style.opacity = Math.sin(streak * Math.PI) * 0.9; $('streak').style.left = `${lerp(-700, 2300, eInOut(streak))}px`; }
+  else $('streak').style.opacity = 0;
+
+  // Flashes on the logo impacts.
+  const f1 = 1 - eOut(prog(t, 1.0, 1.4)), f2 = 1 - eOut(prog(t, 29.0, 29.45));
+  $('flash').style.opacity = Math.max(t >= 1.0 ? f1 * 0.3 : 0, t >= 29.0 ? f2 * 0.7 : 0);
+
+  scene1(t); scene2(t); scene3(t); scene3b(t); scene4(t); scene5(t); scene5b(t); scene6(t);
+  grain(t);
+}
+
+function scene1(t) {
+  if (!show($('s1'), t < 3.05)) return;
+  // Five dots appear (hollow, then filled): the overlay's own agreement marks.
+  W.dots1.forEach((d, i) => {
+    const a = 0.12 + i * 0.16;
+    const p = eBack(prog(t, a, a + 0.22));
+    const fill = prog(t, a + 0.1, a + 0.22);
+    d.style.transform = `scale(${p})`;
+    d.style.background = `rgba(98,201,141,${fill})`;
+    d.style.boxShadow = `0 0 ${24 * fill}px rgba(98,201,141,${0.6 * fill})`;
+  });
+  // The lockup is centred and its letter-spacing animates, so the dots' resting
+  // place moves: measure it in this frame's layout before placing them.
+  const dotsEl = $('logo1').querySelector('.dots');
+  $('logo1').querySelector('.word').style.letterSpacing = `${lerp(0.06, -0.02, eOut(prog(t, 1.0, 2.2)))}em`;
+  fx($('s1'), {});
+  dotsEl.style.transform = 'none';
+  const r = dotsEl.getBoundingClientRect();
+  const cam = $('cam').getBoundingClientRect();
+  const dotsDx = 960 + cam.left - (r.left + r.width / 2);
+  const m = eInOut(prog(t, 0.9, 1.16));
+  dotsEl.style.transform = `translateX(${dotsDx * (1 - m)}px) scale(${lerp(2.0, 1, m)})`;
+  reveal(W.letters1, t, 1.1, { stagger: 0.035, dur: 0.55, dy: 0, dx: 46, blur: 16 });
+  reveal(W.s1sub, t, 1.55, { stagger: 0.05, dur: 0.6, dy: 18, blur: 8 });
+  const out = eIn(prog(t, 2.55, 3.05));
+  fx($('s1'), { o: 1 - out, s: 1 + out * 0.22, b: out * 18 });
+}
+
+function scene2(t) {
+  if (!show($('s2'), t >= 2.9 && t < 7.1)) return;
+  const env = envelope(t, 2.95, 7.05, 0.3, 0.38);
+  fx($('s2'), { o: env.o, s: 1 + env.pout * 0.18, b: env.pout * 16 + (1 - env.pin) * 10 });
+  const dim = eInOut(prog(t, 4.75, 5.25));
+  const q1 = eOut(prog(t, 3.05, 3.6)), q2 = eOut(prog(t, 3.55, 4.1));
+  fx($('q1'), { o: q1 * lerp(1, 0.28, dim), y: (1 - q1) * 30 - dim * 40 - (t - 3) * 6, b: (1 - q1) * 10 + dim * 3 });
+  fx($('q2'), { o: q2 * lerp(1, 0.28, dim), y: (1 - q2) * 30 - dim * 40 - (t - 3) * 6, b: (1 - q2) * 10 + dim * 3 });
+  reveal(W.s2h, t, 5.0, { stagger: 0.075, dur: 0.5, dy: 50, blur: 14 });
+  $('s2h').style.transform = `scale(${1 + prog(t, 5.0, 7.0) * 0.04})`;
+}
+
+function scene3(t) {
+  if (!show($('s3'), t >= 6.95 && t < 13.15)) return;
+  const env = envelope(t, 7.0, 13.1, 0.3, 0.3);
+  fx($('s3'), { o: env.o, x: -env.pout * 160, b: env.pout * 14 });
+  reveal(W.s3h, t, 7.08, { stagger: 0.06, dur: 0.5, dy: 44, blur: 12 });
+  $('s3h').querySelector('.kicker').style.opacity = eOut(prog(t, 7.0, 7.4));
+  // Headline settles upward as the chat card rises in.
+  const up = eInOut(prog(t, 8.25, 8.85));
+  $('s3h').style.transform = `translateY(${-up * 40}px) scale(${lerp(1, 0.78, up)})`;
+  const c = eOut(prog(t, 8.3, 9.1));
+  const push = eInOut(prog(t, 11.1, 12.9));
+  const chat = $('chat');
+  chat.style.opacity = c;
+  chat.style.transformOrigin = '320px 320px';
+  chat.style.transform = `perspective(1600px) translateY(${(1 - c) * 120 - push * 40}px) rotateX(${(1 - c) * 14}deg) scale(${lerp(0.94, 1, c) * (1 + push * 0.22)})`;
+  chat.style.filter = c < 0.99 ? `blur(${(1 - c) * 10}px)` : 'none';
+  // Answer types in.
+  const n = Math.round(ANSWER.length * prog(t, 8.95, 9.85));
+  $('typed').textContent = ANSWER.slice(0, n);
+  $('caret').style.opacity = t < 9.95 ? (Math.floor(t * 4) % 2 === 0 || n < ANSWER.length ? 1 : 0) : 0;
+  // Checking -> HIGH CONFIDENCE, landing on the downbeat at 11.0.
+  const chk = eOut(prog(t, 9.95, 10.25)) * (1 - prog(t, 10.92, 11.02));
+  const pchk = $('pchecking');
+  pchk.style.width = `${355 * 0.95}px`;
+  pchk.style.opacity = chk * (0.78 + 0.22 * Math.sin(t * 12));
+  pchk.style.transform = `translateY(${(1 - eOut(prog(t, 9.95, 10.25))) * 14}px)`;
+  const hi = prog(t, 11.0, 11.35);
+  const ph = $('phigh');
+  ph.style.width = `${621 * 0.95}px`;
+  ph.style.opacity = hi > 0 ? eOut(hi) : 0;
+  ph.style.transform = `scale(${t >= 11 ? lerp(1.12, 1, eBack(hi)) : 1})`;
+  ph.style.transformOrigin = '40px 30px';
+  $('pglow').style.opacity = t >= 11 ? Math.max(0, 1 - prog(t, 11.05, 12.4)) * 0.9 + 0.12 : 0;
+}
+
+function scene3b(t) {
+  if (!show($('s3b'), t >= 12.85 && t < 15.1)) return;
+  const env = envelope(t, 12.9, 15.05, 0.25, 0.3);
+  fx($('s3b'), { o: env.o, s: 1 + env.pout * 0.14, b: env.pout * 14 });
+  reveal(W.s3bh, t, 12.95, { stagger: 0.06, dur: 0.45, dy: 40, blur: 12 });
+  $('s3bh').querySelector('.kicker').style.opacity = eOut(prog(t, 12.9, 13.3));
+  for (let i = 0; i < 3; i++) {
+    const a = 13.1 + i * 0.22;
+    const p = eOut(prog(t, a, a + 0.6));
+    const drift = (t - 13.1) * 10;
+    fx($(`pc${i}`), { o: p, y: (1 - p) * 160 - drift, rx: (1 - p) * 30, ry: (i - 1) * -10 * (1 - p * 0.4), b: (1 - p) * 12, s: lerp(0.85, 1, p) });
+  }
+}
+
+function featureCol(col, t, a) {
+  col.kicker.style.opacity = eOut(prog(t, a, a + 0.3));
+  col.kicker.style.transform = `translateX(${(1 - eOut(prog(t, a, a + 0.3))) * -30}px)`;
+  reveal(col.head, t, a + 0.06, { stagger: 0.06, dur: 0.45, dy: 0, dx: -50, blur: 12 });
+  const s = eOut(prog(t, a + 0.4, a + 0.8));
+  col.sub.style.opacity = s;
+  col.sub.style.transform = `translateY(${(1 - s) * 20}px)`;
+}
+
+function scene4(t) {
+  if (!show($('s4'), t >= 14.95 && t < 23.1)) return;
+  const env = envelope(t, 15.0, 23.05, 0.2, 0.3);
+  fx($('s4'), { o: env.o, s: 1 + env.pout * 0.12, b: env.pout * 14 });
+  const starts = [15.0, 17.0, 19.0, 21.0];
+  const bars = [...$('progress').querySelectorAll('i')];
+  starts.forEach((a, i) => {
+    const el = $(`f${i + 1}`);
+    const on = t >= a - 0.05 && t < a + 2.05;
+    show(el, on);
+    bars[i].style.width = `${prog(t, a, a + 2) * 100}%`;
+    if (!on) return;
+    // Slide in from the right, slide out to the left (with blur as motion blur).
+    const pin = eOut(prog(t, a, a + 0.35));
+    const pout = i < 3 ? eIn(prog(t, a + 1.75, a + 2.0)) : 0;
+    fx(el, { o: Math.min(pin, 1 - pout), x: (1 - pin) * 120 - pout * 160, b: (1 - pin) * 10 + pout * 14 });
+    featureCol(W.fcols[i], t, a + 0.05);
+  });
+
+  // F1: answer fans out to five independent checks.
+  if (t < 17.05) {
+    const a = eBack(prog(t, 15.1, 15.45));
+    $('f1ans').style.transform = `scale(${a})`;
+    W.f1.forEach((n, i) => {
+      const s = 15.25 + i * 0.07;
+      n.path.style.strokeDashoffset = 1 - eOut(prog(t, s, s + 0.4));
+      const nodeIn = eOut(prog(t, s + 0.2, s + 0.5));
+      fx(n.node, { o: nodeIn, x: (1 - nodeIn) * 40 });
+      const done = prog(t, 15.75 + i * 0.13, 15.85 + i * 0.13);
+      n.ico.style.borderColor = done > 0 ? n.color : '#3a4a60';
+      n.ico.style.color = n.color;
+      n.ico.style.background = done > 0 ? `color-mix(in srgb, ${n.color} ${Math.round(done * 22)}%, transparent)` : 'transparent';
+      n.ico.textContent = done > 0 ? (i === 4 ? '✕' : '✓') : '';
+      n.st.style.opacity = done;
+      n.node.style.borderColor = done > 0 ? `color-mix(in srgb, ${n.color} 55%, transparent)` : 'rgba(150,178,214,0.16)';
+      n.path.setAttribute('stroke', done > 0 ? (i === 4 ? 'rgba(240,138,108,0.5)' : 'rgba(98,201,141,0.7)') : 'rgba(91,155,224,0.55)');
+    });
+    const pill = eOut(prog(t, 16.35, 16.7));
+    fx($('f1pill'), { o: pill, y: (1 - pill) * 24, b: (1 - pill) * 8 });
+  }
+  // F2: three levels slam in on the beat.
+  if (t >= 16.95 && t < 19.05) {
+    [17.15, 17.5, 17.85].forEach((a, i) => {
+      const p = prog(t, a, a + 0.3);
+      fx($(`lv${i}`), { o: eOut(p), x: (1 - eOut(p)) * 90, s: lerp(1.25, 1, eBack(p)), b: (1 - p) * 10 });
+      $(`g${i}`).style.opacity = t >= a ? 0.35 + 0.65 * (1 - prog(t, a, a + 0.9)) : 0;
+    });
+  }
+  // F3: the real "Why this confidence?" panel, scrolled like a camera move.
+  if (t >= 18.95 && t < 21.05) {
+    const p = eInOut(prog(t, 19.25, 20.9));
+    $('f3img').style.transform = `translateY(${-p * (1558 * 760 / 1219 - 580)}px)`;
+    const win = eOut(prog(t, 19.0, 19.5));
+    $('f3win').style.transform = `rotateY(${lerp(-22, -8, win)}deg) rotateX(${lerp(8, 3, win)}deg) translateZ(${lerp(-200, 0, win)}px)`;
+  }
+  // F4: honest failure states, with a pulse on the retry button.
+  if (t >= 20.95) {
+    const a = eOut(prog(t, 21.15, 21.5));
+    fx($('f4a'), { o: a, y: (1 - a) * 30, b: (1 - a) * 8 });
+    const b = eOut(prog(t, 21.45, 21.8));
+    fx($('f4b'), { o: b * 0.5, y: (1 - b) * 30, b: (1 - b) * 8 });
+    const r = prog(t, 21.9, 22.6);
+    const ring = $('f4ring');
+    const size = lerp(40, 130, eOut(r));
+    ring.style.width = ring.style.height = `${size}px`;
+    ring.style.left = `${110 + 587 * 820 / 683 - size / 2}px`;
+    ring.style.top = `${400 + 33 * 820 / 683 - size / 2}px`;
+    ring.style.opacity = r > 0 && r < 1 ? (1 - r) : 0;
+  }
+}
+
+function scene5(t) {
+  if (!show($('s5'), t >= 22.95 && t < 27.1)) return;
+  const env = envelope(t, 23.0, 27.05, 0.25, 0.3);
+  fx($('s5'), { o: env.o, s: 1 + env.pout * 0.12 + prog(t, 23, 27) * 0.03, b: env.pout * 14 });
+  $('s5h').querySelector('.kicker').style.opacity = eOut(prog(t, 23.0, 23.4));
+  reveal(W.s5h, t, 23.05, { stagger: 0.07, dur: 0.45, dy: 40, blur: 12 });
+  W.anodes.forEach((n, i) => {
+    const a = 23.3 + i * 0.32;
+    const p = eOut(prog(t, a, a + 0.45));
+    fx(n, { o: p, y: (1 - p) * 60, b: (1 - p) * 10, s: lerp(0.92, 1, p) });
+    n.style.borderColor = `rgba(120,170,230,${0.28 + 0.4 * Math.max(0, Math.sin((t - a) * 3))})`;
+  });
+  W.arch.forEach((seg, i) => {
+    const a = 23.55 + i * 0.32;
+    seg.line.style.strokeDashoffset = 1 - eOut(prog(t, a, a + 0.35));
+  });
+  // Requests travel right (blue); results travel back (green).
+  W.pulses.forEach((p, k) => {
+    const back = k >= 3;
+    const period = 1.1;
+    const local = (t - 24.7 - (k % 3) * 0.36) / period;
+    if (t < 24.7 || local < 0) { p.style.opacity = 0; return; }
+    const phase = local - Math.floor(local);
+    const x = back ? lerp(1425, 475, phase) : lerp(475, 1425, phase);
+    // Skip the parts hidden behind node cards.
+    const inGap = [0, 1, 2].some((g) => x > 105 + g * 440 + 370 && x < 105 + (g + 1) * 440);
+    p.style.left = `${x}px`;
+    p.style.top = back ? '531px' : '499px';
+    const c = back ? '98,201,141' : '120,180,255';
+    p.style.background = `rgb(${c})`;
+    p.style.boxShadow = `0 0 18px 6px rgba(${c},0.7)`;
+    p.style.opacity = inGap ? Math.sin(phase * Math.PI) * 0.4 + 0.6 : 0;
+  });
+  W.chips.forEach((c, i) => {
+    const a = 25.0 + i * 0.18;
+    const p = eOut(prog(t, a, a + 0.4));
+    c.style.opacity = p;
+    c.style.transform = `translateY(${(1 - p) * 26}px)`;
+    c.style.filter = p < 0.99 ? `blur(${(1 - p) * 8}px)` : 'none';
+  });
+}
+
+function scene5b(t) {
+  if (!show($('s5b'), t >= 26.95 && t < 29.05)) return;
+  const env = envelope(t, 27.0, 29.0, 0.25, 0.25);
+  fx($('s5b'), { o: env.o, s: 1 + env.pout * 0.15, b: env.pout * 16 });
+  const c = W.consent;
+  featureCol(c, t, 27.05);
+  const w = eOut(prog(t, 27.1, 27.6));
+  $('optwin').style.transform = `perspective(1800px) translateX(${(1 - w) * 120}px) rotateY(${lerp(-18, -6, w)}deg)`;
+  $('optwin').style.opacity = w;
+  // Pan from the heading down to the opt-in box and the Save button.
+  const scale = 1232 / 2200;
+  const pan = eInOut(prog(t, 27.35, 28.45));
+  const from = 300 * scale, to = 2530 * scale - 470;
+  $('optimg').style.transform = `translateY(${-lerp(from, to, pan)}px)`;
+  const r = prog(t, 28.5, 28.95);
+  const rp = $('optripple');
+  const size = lerp(20, 220, eOut(r));
+  rp.style.width = rp.style.height = `${size}px`;
+  rp.style.left = `${-213 + 627 * scale - size / 2}px`;
+  rp.style.top = `${2527 * scale - to - size / 2}px`;
+  rp.style.opacity = r > 0 && r < 1 ? 1 - r : 0;
+}
+
+function scene6(t) {
+  if (!show($('s6'), t >= 28.95)) return;
+  const p = eOut(prog(t, 29.0, 29.7));
+  fx($('logo2'), { o: p, b: (1 - p) * 14 });
+  $('logo2').style.transform = `translate(-50%, -50%) scale(${lerp(1.35, 1, p) * (1 + prog(t, 29.9, 34) * 0.035)})`;
+  W.dots2.forEach((d, i) => {
+    const a = 29.05 + i * 0.09;
+    const f = prog(t, a, a + 0.15);
+    d.style.background = `rgba(98,201,141,${f})`;
+    d.style.boxShadow = `0 0 ${28 * f}px rgba(98,201,141,${0.65 * f})`;
+  });
+  reveal(W.letters2, t, 29.0, { stagger: 0.028, dur: 0.6, dy: 0, dx: 0, blur: 18 });
+  const ring = prog(t, 29.0, 30.2);
+  const size = lerp(60, 2200, eOut(ring));
+  const rg = $('ring');
+  rg.style.width = rg.style.height = `${size}px`;
+  rg.style.marginLeft = rg.style.marginTop = `${-size / 2}px`;
+  rg.style.opacity = ring > 0 && ring < 1 ? (1 - ring) * 0.8 : 0;
+  rg.style.borderWidth = `${lerp(6, 1, ring)}px`;
+  reveal(W.tag, t, 30.0, { stagger: 0.08, dur: 0.6, dy: 30, blur: 10 });
+  const f = eOut(prog(t, 31.0, 31.6));
+  $('foot').style.opacity = f;
+  $('foot').style.transform = `translateY(${(1 - f) * 16}px)`;
+  // Gentle settle on the final frames; the name stays on screen to the end.
+  const dimEnd = prog(t, 33.2, 34.0);
+  $('s6').style.opacity = 1 - dimEnd * 0.12;
+}
+
+function grain(t) {
+  const rand = rng(Math.floor(t * 30) * 7919 + 13);
+  const d = W.grainImg.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = rand() * 255;
+    d[i] = d[i + 1] = d[i + 2] = v;
+    d[i + 3] = 34;
+  }
+  W.grain.putImageData(W.grainImg, 0, 0);
+}
+
+window.ready = (async () => {
+  await document.fonts.ready;
+  await Promise.all([...document.images].map((img) => img.decode().catch(() => {})));
+  setup();
+  const t0 = Number(new URLSearchParams(location.search).get('t'));
+  renderFrame(Number.isFinite(t0) ? t0 : 0);
+  return true;
+})();
+window.renderFrame = renderFrame;
+</script>
+</body>
+</html>
