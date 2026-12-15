@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { AgentStatus } from '../core/contracts';
 import type { OverlayKind, SampleVerdict } from './viewModel';
 
 /** Inline 16px icons drawn in currentColor. Decorative: the adjacent text carries meaning. */
@@ -102,4 +103,35 @@ export function VerdictMark({ verdict }: { verdict: SampleVerdict }) {
       {verdict === 'not_mentioned' && <circle cx="4" cy="4" r="3" fill="none" stroke="currentColor" strokeWidth="1" />}
     </svg>
   );
+}
+
+/** Status of one verification check. Shape carries the meaning; the label sits next to it. */
+export function AgentStatusIcon({ status }: { status: AgentStatus }) {
+  switch (status) {
+    case 'completed':
+      return (
+        <Svg>
+          <path d="m4.5 8.2 2.2 2.2 4.8-4.9" />
+        </Svg>
+      );
+    case 'failed':
+      return (
+        <Svg>
+          <path d="m5 5 6 6m0-6-6 6" />
+        </Svg>
+      );
+    case 'timed_out':
+      return (
+        <Svg>
+          <circle cx="8" cy="8" r="5.25" />
+          <path d="M8 5.25V8l1.9 1.4" />
+        </Svg>
+      );
+    default:
+      return (
+        <Svg>
+          <circle cx="8" cy="8" r="5.25" strokeDasharray="2.2 2" />
+        </Svg>
+      );
+  }
 }

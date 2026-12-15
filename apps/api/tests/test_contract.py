@@ -59,6 +59,21 @@ def _samples(client, auth_headers, monkeypatch) -> dict:
                 judge=[judge_json([[S] * 5, [S, S, C, C, C], [S, N, N, N, N]])],
             )
         ),
+        # Agent 2 fails and agent 4 returns an empty answer: a level from the other three.
+        "selfconsistency_partial": lambda: SelfConsistencyProvider(
+            client_factory=lambda: FakeLLMClient(
+                extraction=[extraction_json(CLAIMS[:2])],
+                judge=[judge_json([[S, S, S], [S, S, C]])],
+                sample_outcomes=["ok", "fail", "ok", "empty", "ok"],
+            )
+        ),
+        # Only two agents complete: below the quorum of three, so no level.
+        "selfconsistency_insufficient": lambda: SelfConsistencyProvider(
+            client_factory=lambda: FakeLLMClient(
+                extraction=[extraction_json(CLAIMS)],
+                sample_outcomes=["ok", "fail", "fail", "ok", "fail"],
+            )
+        ),
     }
     answers = {
         "fixture_medium_with_flags": f"{sky} The moon is made of cheese.",
@@ -81,6 +96,8 @@ def _samples(client, auth_headers, monkeypatch) -> dict:
         assert response.status_code == 200, name
         body = response.json()
         body["processingLatencyMs"] = 0  # timing varies between runs
+        for agent in (body.get("verification") or {}).get("agents", []):
+            agent["latencyMs"] = 0
         samples[name] = body
     return samples
 

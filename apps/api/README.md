@@ -50,7 +50,15 @@ using that token. `POST /v1/signal` requires the configured consent version and 
 platform, SHA-256 answer hash, request size, and participant existence.
 Conversation fields are accepted only in a consent-authorized request and are
 never logged by the API. `POST /v1/events` records only validated interaction
-metadata. `GET /v1/config` returns configuration for the requested participant.
+metadata, and only for participants with research consent.
+`GET /v1/research-consent/{participant_id}` and `POST /v1/research-consent` read
+and change research consent (opt-in, off by default; study enrollment grants it).
+Withdrawing stops collection; with `deleteCollected` it also deletes stored
+signals and events. `POST /v1/signal` stores a result only when the request sets
+`research: true` and the participant has research consent, and it never replays
+an unavailable result, so a retry runs the check again. Research consent is
+separate from the capture consent `/v1/signal` requires. No retention period or
+anonymisation is promised beyond what is described here. `GET /v1/config` returns configuration for the requested participant.
 `DELETE /v1/participant/{participant_id}` cascades deletion of participant data.
 Signal and event metadata rejects prompt, answer, conversation, response,
 token, and secret fields. Persisted signal JSON omits claim text; the response

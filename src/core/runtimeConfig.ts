@@ -21,3 +21,16 @@ export const defaultRuntimeConfig: ExtensionRuntimeConfig = {
 export function modeModelVersion(mode: RuntimeMode): string {
   return mode === 'api' ? 'api' : 'mock-v1';
 }
+
+/** Reads the saved settings, falling back to the defaults for anything missing or malformed. */
+export async function readRuntimeConfig(storage: {
+  get(keys: string[]): Promise<Record<string, unknown>>;
+}): Promise<ExtensionRuntimeConfig> {
+  const stored = await storage.get(Object.keys(defaultRuntimeConfig));
+  return {
+    mode: stored.mode === 'api' ? 'api' : 'mock',
+    apiBaseUrl: typeof stored.apiBaseUrl === 'string' ? stored.apiBaseUrl : defaultRuntimeConfig.apiBaseUrl,
+    participantId: typeof stored.participantId === 'string' ? stored.participantId : '',
+    sessionToken: typeof stored.sessionToken === 'string' ? stored.sessionToken : '',
+  };
+}

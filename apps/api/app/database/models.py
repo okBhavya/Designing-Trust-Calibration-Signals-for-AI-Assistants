@@ -13,6 +13,13 @@ class Participant(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     consent_version: Mapped[str | None] = mapped_column(String(100))
     consent_status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
+    # Research participation, separate from the consent above (which covers sending an answer for
+    # checking). Off by default: "not_granted" until the participant opts in; "withdrawn" after.
+    research_consent_status: Mapped[str] = mapped_column(
+        String(20), default="not_granted", server_default="not_granted", nullable=False
+    )
+    research_consent_version: Mapped[str | None] = mapped_column(String(100))
+    research_consent_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     condition: Mapped[str] = mapped_column(String(100), default="default", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

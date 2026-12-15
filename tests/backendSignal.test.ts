@@ -76,7 +76,7 @@ describe('backend request safety', () => {
 });
 
 describe('backend signal timeout', () => {
-  it('waits 25 s for slow providers, keeping the Checking overlay up, then aborts', async () => {
+  it("outlasts the backend's 30 s deadline, keeping the Checking overlay up, then aborts", async () => {
     vi.useFakeTimers();
     try {
       let aborted = false;
@@ -96,14 +96,16 @@ describe('backend signal timeout', () => {
       const pending = requestBackendSignal(request, config, fetchImpl);
       const outcome = pending.then(() => 'resolved', () => 'rejected');
 
-      await vi.advanceTimersByTimeAsync(20_000);
+      // The backend answers within its 30 s deadline (partial results included); the extension
+      // must still be waiting then.
+      await vi.advanceTimersByTimeAsync(35_000);
       expect(aborted).toBe(false);
-      expect(host.shadowRoot?.textContent).toContain('Checking answer');
+      expect(host.shadowRoot?.textContent).toContain('Checking response');
 
-      await vi.advanceTimersByTimeAsync(BACKEND_SIGNAL_TIMEOUT_MS - 20_000);
+      await vi.advanceTimersByTimeAsync(BACKEND_SIGNAL_TIMEOUT_MS - 35_000);
       expect(aborted).toBe(true);
       await expect(outcome).resolves.toBe('rejected');
-      expect(BACKEND_SIGNAL_TIMEOUT_MS).toBe(25_000);
+      expect(BACKEND_SIGNAL_TIMEOUT_MS).toBe(45_000);
     } finally {
       vi.useRealTimers();
     }

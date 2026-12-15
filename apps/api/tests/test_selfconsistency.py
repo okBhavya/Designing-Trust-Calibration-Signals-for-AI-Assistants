@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import re
 from uuid import uuid4
 
 import pytest
@@ -9,12 +10,16 @@ from app.config import Settings, get_settings
 from app.schemas.signal import SignalRequest
 from app.services.llm_client import LLMResult, LLMUnavailableError
 from app.services.selfconsistency_service import (
+    CONFIRM_SYSTEM,
     EXTRACT_SYSTEM,
     JUDGE_SYSTEM,
     SAMPLE_SYSTEM,
     ClaimConsistency,
     SelfConsistencyProvider,
     agreement_reason,
+    classify,
+    key_claim_flags,
+    stance_for,
     short_claim,
     state_for,
     ungrounded_terms,
@@ -32,12 +37,27 @@ class FakeLLMClient:
 
     model = "fake-model"
 
-    def __init__(self, extraction=None, judge=None, samples=None, sample_delay=0.01, fail_samples=False):
+    def __init__(
+        self,
+        extraction=None,
+        judge=None,
+        samples=None,
+        sample_delay=0.01,
+        fail_samples=False,
+        confirm=None,
+        sample_outcomes=None,
+    ):
         self.extraction = list(extraction or [])
         self.judge = list(judge or [])
+        self.confirm = list(confirm or [])  # scripted contradiction checks; default confirms every one
+        self.confirm_prompts: list[str] = []
         self.samples = samples or [f"Sample answer {i}" for i in range(1, 6)]
         self.sample_delay = sample_delay
         self.fail_samples = fail_samples
+        # Per sample call, in call order (first attempts start in agent order): "ok", "empty",
+        # "fail" (permanent error), "rate_limit" (transient), "slow" (never answers in time).
+        self.sample_outcomes = list(sample_outcomes or [])
+        self.judge_prompts: list[str] = []
         self.calls: list[str] = []
         self.models: list[str | None] = []
         self.temperatures: list[float | None] = []
@@ -50,19 +70,33 @@ class FakeLLMClient:
         if system.startswith(EXTRACT_SYSTEM):
             self.calls.append("extract" if system == EXTRACT_SYSTEM else "extract_strict")
             self.models.append(model)
-            return LLMResult(self.extraction.pop(0), 100, 50)
+            return LLMResult(_scripted(self.extraction.pop(0)), 100, 50)
         if system == JUDGE_SYSTEM:
             self.calls.append("judge")
-            return LLMResult(self.judge.pop(0), 300, 80)
+            self.judge_prompts.append(prompt)
+            return LLMResult(_scripted(self.judge.pop(0)), 300, 80)
+        if system == CONFIRM_SYSTEM:
+            # Kept out of self.calls so call-sequence assertions stay about the main pipeline.
+            self.confirm_prompts.append(prompt)
+            if self.confirm:
+                return LLMResult(self.confirm.pop(0), 100, 40)
+            checks = len(re.findall(r"^\[\d+\] claim:", prompt, re.MULTILINE))
+            confirmed = [{"check_index": i, "conflicting_quote": "", "both_can_be_true": False} for i in range(checks)]
+            return LLMResult(json.dumps({"checks": confirmed}), 100, 40)
         assert system == SAMPLE_SYSTEM and json_schema is None
         self.calls.append("sample")
         self.temperatures.append(temperature)
+        outcome = self.sample_outcomes.pop(0) if self.sample_outcomes else "ok"
         self.in_flight += 1
         self.max_in_flight = max(self.max_in_flight, self.in_flight)
         try:
-            await asyncio.sleep(self.sample_delay)
-            if self.fail_samples:
+            await asyncio.sleep(5 if outcome == "slow" else self.sample_delay)
+            if self.fail_samples or outcome == "fail":
                 raise LLMUnavailableError("APIConnectionError")
+            if outcome == "rate_limit":
+                raise LLMUnavailableError("RateLimitError", "rate_limited")
+            if outcome == "empty":
+                return LLMResult("   ", 5, 0)
             text = self.samples[self._sample_index % len(self.samples)]
             self._sample_index += 1
             return LLMResult(text, 20, 40)
@@ -71,6 +105,13 @@ class FakeLLMClient:
 
     async def aclose(self):
         self.closed = True
+
+
+def _scripted(item):
+    """A scripted reply, or an exception to raise in its place."""
+    if isinstance(item, BaseException):
+        raise item
+    return item
 
 
 def extraction_json(claims, answer_type="factual"):
@@ -187,7 +228,7 @@ def test_pipeline_scores_addressed_claims_and_fills_the_contract():
         '1 of 4 attempts that mentioned it agreed on "The Eiffel Tower was completed in 1889"; '
         "1 side detail not checked."
     )
-    assert response.model_version == "selfconsistency-v2:fake-model"
+    assert response.model_version == "selfconsistency-v3:fake-model"
     assert "Eiffel" not in response.stored_explanation
     assert response.stored_explanation.startswith("1 of 4 attempts that mentioned it agreed on claim clm_")
 
@@ -288,12 +329,32 @@ def test_extraction_failing_twice_is_unavailable(bad_extraction):
     assert "judge" not in client.calls
 
 
-def test_judge_matrix_with_wrong_shape_twice_is_unavailable():
-    wrong = judge_json([[S, S, S]])  # three verdicts instead of five
-    client = FakeLLMClient(extraction=[extraction_json(CLAIMS[:1])], judge=[wrong, wrong])
+def test_unreadable_judge_matrix_falls_back_to_judging_each_agent():
+    wrong = judge_json([[S, S, S]])  # three verdicts instead of five, twice
+    single = judge_json([[S]])
+    # Agents 1-4 are then judged on their own; agent 5's own verdicts are unreadable twice.
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS[:1])], judge=[wrong, wrong, single, single, single, single, "?", "?"]
+    )
     response = provider_for(client).evaluate(request())
-    assert client.calls.count("judge") == 2
-    assert response.assessment_state == "unavailable" and response.score is None
+    assert client.calls.count("judge") == 8
+    assert all("There is 1 answer; give exactly 1 verdict per claim." in p for p in client.judge_prompts[2:])
+    assert response.assessment_state == "high"
+    assert response.claim_assessments[0].supporting_source_ids == ["sample-1", "sample-2", "sample-3", "sample-4"]
+    verification = response.verification
+    assert (verification.status, verification.agents_completed) == ("partially_verified", 4)
+    fifth = verification.agents[4]
+    assert (fifth.agent_id, fifth.status) == ("sample-5", "failed")
+    assert fifth.failure_reason == "Its answer could not be compared (unreadable verdicts)"
+
+
+def test_judge_matrix_and_every_fallback_unreadable_is_unassessable():
+    wrong = judge_json([[S, S, S]])
+    client = FakeLLMClient(extraction=[extraction_json(CLAIMS[:1])], judge=[wrong] * 12)
+    response = provider_for(client).evaluate(request())
+    assert response.assessment_state == "unavailable" and response.score is None and response.confidence is None
+    assert response.verification.status == "failed"
+    assert response.verification.agents_completed == 0
 
 
 def test_llm_failure_and_timeout_are_unavailable():
@@ -358,6 +419,7 @@ def test_logs_latency_and_token_usage_without_conversation_text(caplog):
     record = caplog.text
     assert "latency_ms=" in record
     assert "llm_calls=7" in record
+    assert "agents_completed=5/5" in record and "agent_failures=none" in record
     assert "input_tokens=500" in record  # 100 extract + 5 x 20 samples + 300 judge
     assert "output_tokens=330" in record
     assert "Eiffel" not in record
@@ -380,6 +442,11 @@ def test_api_returns_claims_but_stores_no_claim_text(client, auth_headers, monke
         json={"participant_id": str(participant_id), "consent_version": "test-consent", "status": "granted"},
         headers=headers,
     )
+    client.post(
+        "/v1/research-consent",
+        json={"participant_id": str(participant_id), "consent_version": "research-test", "status": "granted"},
+        headers=headers,
+    )
     response = client.post(
         "/v1/signal",
         json={
@@ -388,6 +455,7 @@ def test_api_returns_claims_but_stores_no_claim_text(client, auth_headers, monke
             "answer_hash": "f" * 64,
             "prompt": "Tell me about the Eiffel Tower.",
             "answer": ANSWER,
+            "research": True,
         },
         headers=headers,
     )
@@ -403,7 +471,7 @@ def test_api_returns_claims_but_stores_no_claim_text(client, auth_headers, monke
         stored = db.query(LiveSignal).filter_by(participant_id=participant_id).one()
         assert "eiffel" not in json.dumps(stored.response_json).lower()
         assert stored.response_json["explanation"].startswith("2 of 5 attempts agreed on claim clm_")
-        assert stored.model_version == "selfconsistency-v2:fake-model"
+        assert stored.model_version == "selfconsistency-v3:fake-model"
     finally:
         db.close()
 
@@ -544,10 +612,10 @@ def test_extraction_can_use_its_own_model():
     client = FakeLLMClient(extraction=[extraction_json(CLAIMS[:1])], judge=[judge_json([[S] * 5])])
     response = provider_for(client, llm_extraction_model="claude-sonnet-5-5").evaluate(request())
     assert client.models == ["claude-sonnet-5-5"]
-    assert response.model_version == "selfconsistency-v2:fake-model+extract:claude-sonnet-5-5"
+    assert response.model_version == "selfconsistency-v3:fake-model+extract:claude-sonnet-5-5"
 
     default = FakeLLMClient(extraction=[extraction_json(CLAIMS[:1])], judge=[judge_json([[S] * 5])])
-    assert provider_for(default).evaluate(request()).model_version == "selfconsistency-v2:fake-model"
+    assert provider_for(default).evaluate(request()).model_version == "selfconsistency-v3:fake-model"
     assert default.models == [None]
 
 
@@ -626,3 +694,325 @@ def test_extraction_prompt_asks_for_the_refusal_flag_and_no_self_claims():
     assert "refusal" in EXTRACTION_SCHEMA["required"]
     assert EXTRACTION_SCHEMA["properties"]["refusal"] == {"type": "boolean"}
     assert "Never extract claims about the assistant itself" in EXTRACT_SYSTEM
+
+
+# --- contradiction check --------------------------------------------------------------------
+
+
+def confirm_json(both_can_be_true):
+    return json.dumps(
+        {
+            "checks": [
+                {"check_index": i, "conflicting_quote": "quoted sentence", "both_can_be_true": both}
+                for i, both in enumerate(both_can_be_true)
+            ]
+        }
+    )
+
+
+def test_unconfirmed_contradictions_are_dropped_before_scoring():
+    # The judge read three answers as contradicting claim 1; the second look finds no real conflict.
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS)],
+        judge=[judge_json([[S, S, S, S, S], [S, C, C, C, N], [S, N, N, N, N]])],
+        confirm=[confirm_json([True, True, True])],
+    )
+    response = provider_for(client).evaluate(request())
+
+    assert len(client.confirm_prompts) == 1
+    prompt = client.confirm_prompts[0]
+    assert prompt.count("claim: The Eiffel Tower was completed in 1889. |") == 3
+    assert '<answer id="2">' in prompt and '<answer id="4">' in prompt
+    assert '<answer id="1">' not in prompt and '<answer id="5">' not in prompt, "only answers under review are sent"
+
+    # Claim 1 is a key claim that only one agent now mentions, so it is unverified: the agreement
+    # score is 1.0, but the level is capped at medium.
+    assert response.assessment_state == "medium"
+    assert response.score == pytest.approx(1.0)
+    assert response.verification.level_cap == "1 key claim could not be independently checked."
+    completed = {item.claim: item for item in response.claim_assessments}["The Eiffel Tower was completed in 1889."]
+    assert completed.assessment == "not_addressed"
+    assert completed.contradicting_source_ids == []
+    assert response.sentence_flags == []
+
+
+def test_confirmed_contradictions_still_count():
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS)],
+        judge=[judge_json([[S, S, S, S, S], [S, C, C, C, N], [S, N, N, N, N]])],
+        confirm=[confirm_json([False, True, False])],  # answers 2 and 4 really conflict, answer 3 does not
+    )
+    response = provider_for(client).evaluate(request())
+
+    completed = {item.claim: item for item in response.claim_assessments}["The Eiffel Tower was completed in 1889."]
+    assert completed.contradicting_source_ids == ["sample-2", "sample-4"]
+    assert response.score == pytest.approx(1 / 3)
+    assert response.assessment_state == "low"
+
+
+def test_no_contradictions_means_no_extra_call():
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS)],
+        judge=[judge_json([[S, S, S, S, S], [S, S, S, S, N], [S, N, N, N, N]])],
+    )
+    provider_for(client).evaluate(request())
+
+    assert client.confirm_prompts == []
+
+
+def test_failed_contradiction_check_keeps_the_judge_verdicts():
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS)],
+        judge=[judge_json([[S, S, S, S, S], [S, C, C, C, N], [S, N, N, N, N]])],
+        confirm=["not json", json.dumps({"checks": [{"check_index": 0, "conflicting_quote": "", "both_can_be_true": True}]})],
+    )
+    response = provider_for(client).evaluate(request())
+
+    assert len(client.confirm_prompts) == 2, "one retry, like every other structured call"
+    assert response.score == pytest.approx(0.25)
+    assert response.assessment_state == "low"
+
+
+# --- independent agents: status, quorum, retries -------------------------------------------------
+
+
+@pytest.fixture
+def fast_backoff(monkeypatch):
+    import app.services.selfconsistency_service as service
+
+    monkeypatch.setattr(service, "RETRY_BASE_SECONDS", 0.001)
+    monkeypatch.setattr(service, "RETRY_JITTER_SECONDS", 0.0)
+
+
+def statuses(response):
+    return [agent.status for agent in response.verification.agents]
+
+
+def test_all_five_agents_complete_and_report_their_stance():
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS)],
+        judge=[judge_json([[S, S, S, S, S], [S, S, S, S, C], [N, N, N, N, N]])],
+    )
+    response = provider_for(client).evaluate(request())
+    verification = response.verification
+    assert (verification.status, verification.agents_total, verification.agents_completed) == ("verified", 5, 5)
+    assert verification.min_required == 3 and verification.failure_stage is None
+    assert statuses(response) == ["completed"] * 5
+    assert [agent.stance for agent in verification.agents] == ["supports"] * 4 + ["contradicts"]
+    assert all(agent.attempts == 1 and agent.failure_reason is None for agent in verification.agents)
+    assert response.assessment_state == "high"  # 4 of 5 on the weakest key claim, one dissenting agent
+
+
+def test_four_agents_succeed_and_one_fails():
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS[:2])],
+        judge=[judge_json([[S, S, S, S], [S, S, S, S]])],  # judged over the 4 completed agents only
+        sample_outcomes=["ok", "ok", "fail", "ok", "ok"],
+    )
+    response = provider_for(client).evaluate(request())
+    assert '<answer id="5">' not in client.judge_prompts[0], "a failed agent is never judged"
+    assert response.assessment_state == "high"
+    assert response.claim_assessments[0].supporting_source_ids == ["sample-1", "sample-2", "sample-4", "sample-5"]
+    assert response.claim_assessments[0].evidence_strength == "4 of 4 mentions supported (4 samples)"
+    verification = response.verification
+    assert (verification.status, verification.agents_completed) == ("partially_verified", 4)
+    assert statuses(response) == ["completed", "completed", "failed", "completed", "completed"]
+    assert verification.agents[2].failure_reason == "The request to the AI provider failed"
+    assert verification.agents[2].stance is None
+
+
+def test_three_agents_succeed_and_two_time_out():
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS[:1])],
+        judge=[judge_json([[S, S, S]])],
+        sample_outcomes=["ok", "slow", "ok", "slow", "ok"],
+    )
+    response = provider_for(client, selfconsistency_agent_timeout_seconds=0.2).evaluate(request())
+    assert statuses(response) == ["completed", "timed_out", "completed", "timed_out", "completed"]
+    assert response.verification.agents[1].failure_reason == "No response within 0.2 s"
+    assert response.verification.status == "partially_verified"
+    # Quorum met, and 3 agents addressed the key claim, so a level is given.
+    assert response.assessment_state == "high"
+
+
+@pytest.mark.parametrize(
+    "outcomes,expected_status,completed",
+    [
+        (["ok", "ok", "fail", "fail", "fail"], "insufficient", 2),
+        (["ok", "fail", "fail", "fail", "empty"], "insufficient", 1),
+        (["fail"] * 5, "failed", 0),
+    ],
+)
+def test_below_quorum_is_unable_to_assess_and_never_judged(outcomes, expected_status, completed):
+    client = FakeLLMClient(extraction=[extraction_json(CLAIMS)], sample_outcomes=outcomes)
+    response = provider_for(client).evaluate(request())
+    assert "judge" not in client.calls
+    assert response.assessment_state == "unavailable"
+    assert response.confidence is None and response.score is None
+    assert (response.verification.status, response.verification.agents_completed) == (expected_status, completed)
+    assert response.verification.failure_stage is None
+    if completed:
+        assert response.explanation == (
+            f"Only {completed} of 5 independent checks completed; at least 3 are needed for a confidence level."
+        )
+    else:
+        assert response.explanation == "None of the 5 independent checks completed, so no confidence level is given."
+
+
+def test_empty_answer_is_a_failed_agent_not_a_silent_not_mentioned():
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS[:1])],
+        judge=[judge_json([[S, S, S, S]])],
+        sample_outcomes=["ok", "ok", "ok", "ok", "empty"],
+    )
+    response = provider_for(client).evaluate(request())
+    assert "There are 4 answers" in client.judge_prompts[0]
+    fifth = response.verification.agents[4]
+    assert (fifth.status, fifth.failure_reason) == ("failed", "Returned an empty answer")
+
+
+def test_rate_limited_agent_is_retried_once_with_backoff(fast_backoff):
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS[:1])],
+        judge=[judge_json([[S] * 5])],
+        sample_outcomes=["rate_limit", "ok", "ok", "ok", "ok", "ok"],  # the 6th call is agent 1's retry
+    )
+    response = provider_for(client).evaluate(request())
+    assert client.calls.count("sample") == 6
+    first = response.verification.agents[0]
+    assert (first.status, first.attempts) == ("completed", 2)
+    assert response.verification.status == "verified"
+
+
+def test_persistent_rate_limit_stops_after_the_attempt_limit(fast_backoff):
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS[:1])],
+        judge=[judge_json([[S] * 4])],
+        sample_outcomes=["rate_limit", "ok", "ok", "ok", "ok", "rate_limit"],
+    )
+    response = provider_for(client).evaluate(request())
+    assert client.calls.count("sample") == 6, "two attempts, then the agent is given up on"
+    first = response.verification.agents[0]
+    assert (first.status, first.attempts, first.failure_reason) == ("failed", 2, "Rate-limited by the AI provider")
+    assert response.verification.status == "partially_verified"
+
+
+def test_permanent_errors_are_not_retried(fast_backoff):
+    client = FakeLLMClient(extraction=[extraction_json(CLAIMS)], fail_samples=True)
+    response = provider_for(client).evaluate(request())
+    assert client.calls.count("sample") == 5
+    assert all(agent.attempts == 1 for agent in response.verification.agents)
+
+
+def test_retries_never_run_past_the_deadline(monkeypatch):
+    import app.services.selfconsistency_service as service
+
+    monkeypatch.setattr(service, "RETRY_BASE_SECONDS", 10.0)  # longer than the agent's whole budget
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS[:1])],
+        judge=[judge_json([[S] * 4])],
+        sample_outcomes=["rate_limit", "ok", "ok", "ok", "ok"],
+    )
+    response = provider_for(client, selfconsistency_agent_timeout_seconds=1).evaluate(request())
+    assert client.calls.count("sample") == 5
+    assert response.verification.agents[0].status == "failed"
+
+
+def test_failed_claim_extraction_reports_the_stage_and_stops_the_agents():
+    error = LLMUnavailableError("OverloadedError", "overloaded")
+    client = FakeLLMClient(extraction=[error, error, error, error], sample_delay=5)
+    response = provider_for(client, selfconsistency_call_attempts=1).evaluate(request())
+    assert response.assessment_state == "unavailable"
+    assert response.explanation == "The answer's claims could not be extracted, so no check could be compared."
+    assert (response.verification.status, response.verification.failure_stage) == ("failed", "claims")
+    assert statuses(response) == ["failed"] * 5
+    assert response.verification.agents[0].failure_reason == "Stopped because the check could not continue"
+
+
+def test_comparison_provider_failure_is_a_failed_stage():
+    error = LLMUnavailableError("InternalServerError", "server_error")
+    client = FakeLLMClient(extraction=[extraction_json(CLAIMS[:1])], judge=[error])
+    response = provider_for(client, selfconsistency_call_attempts=1).evaluate(request())
+    assert response.assessment_state == "unavailable"
+    assert (response.verification.status, response.verification.failure_stage) == ("failed", "comparison")
+    assert statuses(response) == ["completed"] * 5
+
+
+def test_overall_deadline_marks_running_agents_timed_out():
+    slow = FakeLLMClient(extraction=[extraction_json(CLAIMS)], sample_delay=5)
+    response = provider_for(slow, selfconsistency_timeout_seconds=0.05).evaluate(request())
+    assert (response.verification.status, response.verification.failure_stage) == ("failed", "timeout")
+    assert statuses(response) == ["timed_out"] * 5
+    assert response.verification.agents[0].failure_reason == "Still running when the check's time limit was reached"
+
+
+def test_quorum_is_configurable_and_bounded():
+    with pytest.raises(ValueError):
+        Settings(selfconsistency_samples=3, selfconsistency_min_samples=4)
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS[:1])],
+        judge=[judge_json([[S, S]])],
+        sample_outcomes=["ok", "ok", "fail", "fail", "fail"],
+    )
+    response = provider_for(client, selfconsistency_min_samples=2).evaluate(request())
+    # With a quorum of 2, two agreeing agents are enough for a level (the default quorum is 3).
+    assert response.assessment_state == "high"
+    assert (response.verification.status, response.verification.min_required) == ("partially_verified", 2)
+    assert response.verification.level_cap is None
+
+
+def test_verification_holds_no_claim_or_answer_text():
+    client = FakeLLMClient(
+        extraction=[extraction_json(CLAIMS)],
+        judge=[judge_json([[S, S, S, S], [S, C, C, C], [S, N, N, N]])],
+        sample_outcomes=["ok", "empty", "ok", "ok", "ok"],
+    )
+    response = provider_for(client).evaluate(request())
+    dumped = json.dumps(response.verification.model_dump(by_alias=True)).lower()
+    assert "eiffel" not in dumped and "sample answer" not in dumped
+
+
+# --- confidence classification (pure) ----------------------------------------------------------
+
+
+def test_classify_caps_high_when_the_key_claim_has_thin_evidence():
+    claims = [consistency("high", 2, samples=5)]  # 2 of 2 mentions: support 1.0, but only 2 agents spoke
+    result = classify(claims, ["supports", "supports", "no_position", "no_position", "no_position"], 0.8, 0.6, 3)
+    assert (result.level, result.score) == ("medium", 1.0)
+    assert result.cap == "Only 2 checks addressed the key claim; high confidence needs at least 3."
+
+
+def test_classify_caps_high_when_a_key_claim_went_unchecked():
+    claims = [consistency("high", 5, text="a"), consistency("high", 1, text="b"), consistency("low", 0, text="c")]
+    result = classify(claims, ["supports"] * 5, 0.8, 0.6, 3)
+    assert result.level == "medium"
+    assert result.cap == "1 key claim could not be independently checked."
+
+
+def test_classify_caps_high_when_too_many_agents_dispute_key_claims():
+    # Each key claim is 4/5, but two different agents each contradict one of them.
+    a = ClaimConsistency("clm_a", "a", (0,), "high", (S, S, S, S, C))
+    b = ClaimConsistency("clm_b", "b", (1,), "high", (S, S, S, C, S))
+    stances = [stance_for(column, [True, True]) for column in zip(a.verdicts, b.verdicts)]
+    assert stances == ["supports", "supports", "supports", "contradicts", "contradicts"]
+    result = classify([a, b], stances, 0.8, 0.6, 3)
+    assert result.level == "medium"
+    assert result.cap == "2 of 5 checks disagreed with a key claim."
+
+
+def test_classify_keeps_high_with_one_minor_dissent_and_never_raises_a_level():
+    claims = [consistency("high", 4, 1)]
+    assert classify(claims, ["supports"] * 4 + ["contradicts"], 0.8, 0.6, 3).level == "high"
+    low = [consistency("high", 2, 3)]
+    assert classify(low, ["supports"] * 2 + ["contradicts"] * 3, 0.8, 0.6, 3).level == "low"
+    assert classify([consistency("high", 1)], ["supports"], 0.8, 0.6, 3) is None
+
+
+def test_stance_reflects_severity_of_what_an_agent_disputes():
+    key = [True, False]
+    assert stance_for([S, S], key) == "supports"
+    assert stance_for([S, C], key) == "partially_supports"
+    assert stance_for([C, S], key) == "contradicts"
+    assert stance_for([N, N], key) == "no_position"
+    assert key_claim_flags(["medium", "low"]) == [True, True]
+    assert key_claim_flags(["high", "low"]) == [True, False]

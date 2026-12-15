@@ -19,20 +19,28 @@ export async function getCachedSignal(
   const key = signalCacheKey(participantId, answerHash);
   try {
     const value = (await storage.get(key))[key];
-    return isSignalResponse(value) ? value : undefined;
+    return isSignalResponse(value) && isFinalSignal(value) ? value : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** Only completed signals are cached; failures are retried on the next capture. */
+/**
+ * A result worth keeping. "unavailable" arrives with status "signal" too, but a retry may succeed,
+ * so it is never cached (a cached failure would make the retry button replay the same failure).
+ */
+export function isFinalSignal(signal: SignalResponse): boolean {
+  return signal.status === 'signal' && signal.assessmentState !== 'unavailable';
+}
+
+/** Only final signals are cached; failures are retried on the next capture. */
 export async function storeCachedSignal(
   storage: SignalCacheStorage,
   participantId: string,
   answerHash: string,
   signal: SignalResponse,
 ): Promise<void> {
-  if (signal.status !== 'signal') return;
+  if (!isFinalSignal(signal)) return;
   try {
     await storage.set({ [signalCacheKey(participantId, answerHash)]: signal });
   } catch {

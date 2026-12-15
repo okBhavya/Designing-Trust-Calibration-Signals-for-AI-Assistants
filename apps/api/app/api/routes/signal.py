@@ -10,7 +10,7 @@ from app.core.rate_limit import rate_limit
 from app.database.connection import get_db
 from app.database.models import LiveSignal
 from app.schemas.signal import SignalRequest, SignalResponse
-from app.services.consent_service import require_capture_consent
+from app.services.consent_service import has_research_consent, require_capture_consent
 from app.services.reliability_service import ProviderUnavailableError, ReliabilityFixtureProvider
 from app.services.selfconsistency_service import SelfConsistencyProvider
 from app.services.signal_service import MockSignalProvider, SignalProvider
@@ -54,6 +54,11 @@ def _stored_signal(db: Session, participant_id, answer_hash: str) -> LiveSignal 
     )
 
 
+def _is_final(response_json: dict) -> bool:
+    """A stored result worth replaying: anything but "unavailable", which a retry may fix."""
+    return response_json.get("assessmentState") != "unavailable"
+
+
 @router.post("/signal", response_model=SignalResponse, dependencies=[Depends(rate_limit)])
 def signal(
     request: SignalRequest,
@@ -63,10 +68,14 @@ def signal(
     if session.participant_id != request.participant_id:
         raise ApiError(403, "Participant does not match authenticated session")
     participant = require_capture_consent(db, request.participant_id)
-    # A revisited answer (e.g. after a page reload) gets the response stored the
-    # first time instead of a 409. The stored copy omits raw claim text.
+    # Checking never depends on research consent; keeping the result does, and needs both the
+    # participant's recorded consent and the extension's current setting.
+    keep_for_research = request.research and has_research_consent(participant)
+    # A revisited answer (e.g. after a page reload) gets the response stored the first time
+    # instead of a 409. The stored copy omits raw claim text. A stored "unavailable" result is
+    # never replayed: the answer is checked again, so the user's retry can succeed.
     stored = _stored_signal(db, participant.id, request.answer_hash)
-    if stored is not None:
+    if stored is not None and _is_final(stored.response_json):
         return JSONResponse(stored.response_json)
     try:
         result = get_provider().evaluate(request)
@@ -79,7 +88,15 @@ def signal(
             modelVersion="reliability-unavailable-v1",
             processingLatencyMs=0,
         )
+    if not keep_for_research:
+        return result
     settings = get_settings()
+    if stored is not None:
+        # Replace the earlier "unavailable" record with this attempt's result.
+        stored.response_json = _privacy_safe_response(result)
+        stored.model_version = result.model_version
+        db.commit()
+        return result
     record = LiveSignal(
         participant_id=participant.id,
         session_id=request.session_id,

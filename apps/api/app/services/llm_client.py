@@ -5,9 +5,56 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
+FailureKind = Literal[
+    "rate_limited",
+    "overloaded",
+    "server_error",
+    "connection",
+    "timeout",
+    "refused",
+    "truncated",
+    "auth",
+    "bad_request",
+    "not_configured",
+    "other",
+]
+
+# Failures worth one more attempt after a short wait; the rest fail the same way every time.
+TRANSIENT_KINDS: frozenset[str] = frozenset({"rate_limited", "overloaded", "server_error", "connection", "timeout"})
+
+# SDK error class name -> failure kind. The class name stays the error's message (str(error)), which
+# scripts/validate.py relies on.
+_KIND_BY_ERROR = {
+    "RateLimitError": "rate_limited",
+    "OverloadedError": "overloaded",
+    "InternalServerError": "server_error",
+    "ServiceUnavailableError": "server_error",
+    "DeadlineExceededError": "timeout",
+    "APITimeoutError": "timeout",
+    "APIConnectionError": "connection",
+    "AuthenticationError": "auth",
+    "PermissionDeniedError": "auth",
+    "BadRequestError": "bad_request",
+    "NotFoundError": "bad_request",
+    "UnprocessableEntityError": "bad_request",
+}
+
 
 class LLMUnavailableError(RuntimeError):
-    """The LLM call failed, was refused, or could not be made."""
+    """The LLM call failed, was refused, or could not be made.
+
+    `kind` says why, so callers can retry transient failures and report the rest;
+    `retry_after` is the provider's suggested wait in seconds, when it sent one.
+    """
+
+    def __init__(self, message: str, kind: FailureKind = "other", retry_after: float | None = None):
+        super().__init__(message)
+        self.kind: FailureKind = kind
+        self.retry_after = retry_after
+
+    @property
+    def transient(self) -> bool:
+        return self.kind in TRANSIENT_KINDS
 
 
 @dataclass(frozen=True)
@@ -40,6 +87,29 @@ class LLMClient(Protocol):
 
 
 Effort = Literal["low", "medium", "high", "max"]
+
+
+def _kind_for(error: Exception) -> FailureKind:
+    for cls in type(error).__mro__:
+        kind = _KIND_BY_ERROR.get(cls.__name__)
+        if kind:
+            return kind  # type: ignore[return-value]
+    status = getattr(error, "status_code", None)
+    if isinstance(status, int) and status >= 500:
+        return "server_error"
+    return "other"
+
+
+def _retry_after(error: Exception) -> float | None:
+    response = getattr(error, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return None
+    try:
+        value = float(headers.get("retry-after", ""))
+    except (TypeError, ValueError):
+        return None
+    return value if value >= 0 else None
 
 
 class AnthropicLLMClient:
@@ -87,13 +157,13 @@ class AnthropicLLMClient:
                 output_config=output_config,
             )
         except self._anthropic.APIError as error:
-            # Timeouts, connection failures and every HTTP status end the same way for the
-            # caller (the signal becomes `unavailable`); the class name is kept for logs.
-            raise LLMUnavailableError(type(error).__name__) from error
+            # The class name is kept as the message for logs; `kind` lets the caller decide
+            # whether another attempt can help.
+            raise LLMUnavailableError(type(error).__name__, _kind_for(error), _retry_after(error)) from error
         if response.stop_reason == "refusal":
-            raise LLMUnavailableError("stop_reason=refusal")
+            raise LLMUnavailableError("stop_reason=refusal", "refused")
         if json_schema is not None and response.stop_reason == "max_tokens":
-            raise LLMUnavailableError("stop_reason=max_tokens")
+            raise LLMUnavailableError("stop_reason=max_tokens", "truncated")
         text = "".join(block.text for block in response.content if block.type == "text")
         return LLMResult(text, response.usage.input_tokens, response.usage.output_tokens)
 

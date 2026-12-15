@@ -42,7 +42,12 @@ flowchart LR
   answer (each grounded in the answer's own words), samples 5 independent answers to the same prompt,
   and has one judge call mark every claim as supported, contradicted or not mentioned in each
   sample. The level comes from the weakest claim that at least 2 samples address: high at 0.80 or
-  more, medium at 0.60 or more, otherwise low. Refusals and code-only answers abstain.
+  more, medium at 0.60 or more, otherwise low. Each sample runs independently with its own timeout
+  and bounded retries; at least 3 of the 5 must complete, otherwise the answer is shown as "Unable
+  to assess" with a retry. High is capped at medium when too few checks address the key claim, a
+  key claim could not be checked, or too many checks disagree. Refusals and code-only answers
+  abstain. Interaction events and results are only stored with opt-in research consent
+  (Settings → Research Participation).
 - **Study harness** (`apps/study`; Vite, React). A static site that runs the experiment against the
   study endpoints. It reuses the extension's overlay and colour tokens through a path alias.
 - **Validation** (`apps/api/scripts/validate.py`). Runs the engine on 100 public questions, labels the
@@ -204,7 +209,12 @@ The report's own reading of these numbers:
 - **Self-consistency is overconfident on consistently wrong answers.** A mistake the model makes the
   same way every time looks consistent and scores high. The validation results above show this.
 - **Side claims the samples don't address are not checked.** A claim needs at least 2 samples that
-  mention it, so an answer can be scored on its main claim while side details go unverified.
+  mention it, so an answer can be scored on its main claim while side details go unverified
+  (shown as "Unverified").
+- **Confidence levels are not calibrated probabilities.** They describe agreement between AI
+  samples, not checks against external sources.
+- **Agent progress is not streamed.** The check is one request, so the overlay shows per-agent
+  status only when it finishes.
 - **Labels are automatic:** string matching plus an LLM judge, not people. 4 items are pending human
   review because their gold answers look wrong.
 - **The data sources are marked NOT APPROVED** in [data/validation/SOURCE.md](data/validation/SOURCE.md).

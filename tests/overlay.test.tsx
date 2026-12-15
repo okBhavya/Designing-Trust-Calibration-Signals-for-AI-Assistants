@@ -7,7 +7,7 @@ import type { SignalResponse } from '../src/core/contracts';
 import { Overlay, type OverlayProps } from '../src/overlay/Overlay';
 import { previewFixtures } from '../src/overlay/previewFixtures';
 import { detectHostTheme, parseCssColor, relativeLuminance } from '../src/overlay/theme';
-import { describeSignal, pillAriaLabel } from '../src/overlay/viewModel';
+import { describeSignal, METHOD_CAVEAT, statusText, WHY_LEVEL, WHY_NO_LEVEL } from '../src/overlay/viewModel';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -15,15 +15,20 @@ const fixture = (id: string): SignalResponse => previewFixtures.find((item) => i
 
 describe('overlay view model', () => {
   it.each([
-    ['high', 'high', 'Likely reliable', '5/5 checks agree'],
-    ['medium', 'medium', 'Partly consistent', '3/5 checks agree'],
-    ['low', 'low', 'Check before relying on it', '1/5 checks agree'],
-    ['replayed', 'medium', 'Partly consistent', '3/5 checks agree'],
-    ['insufficient', 'not-checkable', 'Not checkable', undefined],
+    ['high', 'high', 'High confidence', 'Verified: 5/5 checks'],
+    ['partial', 'high', 'High confidence', 'Partially verified: 4/5 checks'],
+    ['medium', 'medium', 'Medium confidence', 'Verified: 5/5 checks'],
+    ['capped', 'medium', 'Medium confidence', 'Verified: 5/5 checks'],
+    ['low', 'low', 'Low confidence', 'Verified: 5/5 checks'],
+    // A response without verification details keeps the claim-agreement reason.
+    ['replayed', 'medium', 'Medium confidence', '3/5 checks agree'],
+    ['insufficient', 'not-checkable', 'Unable to assess', undefined],
     ['abstained', 'not-checkable', 'Not checkable', undefined],
     ['unavailable', 'unavailable', "Couldn't check this answer", undefined],
+    ['unable', 'unavailable', 'Unable to assess', '2/5 checks completed'],
+    ['failed', 'unavailable', 'Verification failed', 'all checks hit errors'],
     ['error', 'unavailable', "Couldn't check this answer", undefined],
-    ['checking', 'checking', 'Checking answer…', undefined],
+    ['checking', 'checking', 'Checking response…', undefined],
   ])('%s → %s "%s"', (id, kind, label, reason) => {
     const view = describeSignal(fixture(id));
     expect(view.kind).toBe(kind);
@@ -38,13 +43,16 @@ describe('overlay view model', () => {
     expect(view.claims.map((claim) => claim.state)).toEqual(['disputed', 'disputed', 'agreed']);
   });
 
-  it('puts claims no sample checked last, tagged Not checked', () => {
+  it('puts claims too few checks mentioned last, as unverified (never "Not checked")', () => {
     const view = describeSignal(fixture('medium'));
     expect(view.claims.map((claim) => [claim.key, claim.state])).toEqual([
       ['c2', 'disputed'],
       ['c1', 'agreed'],
-      ['c3', 'not-checked'],
+      ['c3', 'unverified'],
     ]);
+    for (const { signal } of previewFixtures) {
+      expect(JSON.stringify(describeSignal(signal))).not.toMatch(/not checked/i);
+    }
   });
 
   it('names claims "Claim N" when a replayed response has no claim text', () => {
@@ -53,13 +61,11 @@ describe('overlay view model', () => {
     expect(view.claims.every((claim) => !claim.hasText)).toBe(true);
   });
 
-  it('reads the pill aloud as a sentence', () => {
-    expect(pillAriaLabel(describeSignal(fixture('high')), false)).toBe(
-      'Confidence: likely reliable. 5 of 5 checks agree. Expand for details.',
-    );
-    expect(pillAriaLabel(describeSignal(fixture('low')), true)).toBe(
-      'Confidence: check before relying on it. 1 of 5 checks agree. Collapse details.',
-    );
+  it('reads the state aloud as a sentence', () => {
+    expect(statusText(describeSignal(fixture('high')))).toBe('High confidence. Verified: 5 of 5 checks.');
+    expect(statusText(describeSignal(fixture('partial')))).toBe('High confidence. Partially verified: 4 of 5 checks.');
+    expect(statusText(describeSignal(fixture('unable')))).toBe('Unable to assess. Only 2 of 5 checks completed.');
+    expect(statusText(describeSignal(fixture('checking')))).toBe('Checking response.');
   });
 
   it('never says "wrong" about the answer and never shows the raw score', () => {
@@ -124,30 +130,43 @@ describe('overlay rendering', () => {
     const marks = view.querySelectorAll('.calibrai-claim')[0].querySelectorAll('.calibrai-mark');
     expect(marks).toHaveLength(5);
     expect(view.querySelector('.calibrai-footer')!.textContent).toContain(
-      'Checked by comparing 5 independent AI answers. This can be wrong.',
+      'Compared 5 independent AI answers. Confidence levels are not calibrated probabilities and can be wrong.',
     );
     const text = view.querySelector('.calibrai-claim-text')!;
     expect(text.getAttribute('title')).toBe(text.textContent);
   });
 
-  it('tabs pill → dismiss, and Escape collapses back to the pill', async () => {
+  it('"Why this confidence?" sits under the pill, collapsed, and Escape closes it again', async () => {
     const onEvent = vi.fn();
     const view = await render({ signal: fixture('medium'), onEvent });
     const buttons = Array.from(view.querySelectorAll('button'));
-    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
-      'Confidence: partly consistent. 3 of 5 checks agree. Expand for details.',
+    expect(buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
       'Dismiss confidence signal',
+      WHY_LEVEL,
     ]);
-    const pill = buttons[0];
-    await act(async () => pill.click());
-    expect(pill.getAttribute('aria-expanded')).toBe('true');
-    expect(view.querySelector('.calibrai-panel')).not.toBeNull();
-
-    const inside = view.querySelector('.calibrai-panel')!;
-    await act(async () => inside.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-    expect(pill.getAttribute('aria-expanded')).toBe('false');
+    const why = buttons[1];
+    expect(why.getAttribute('aria-expanded')).toBe('false');
     expect(view.querySelector('.calibrai-panel')).toBeNull();
-    expect(document.activeElement).toBe(pill);
+    // The disclosure follows the indicator in the DOM, directly below it.
+    expect(view.querySelector('.calibrai-bar')!.nextElementSibling).toBe(why);
+
+    await act(async () => why.click());
+    expect(why.getAttribute('aria-expanded')).toBe('true');
+    const panel = view.querySelector('.calibrai-panel')!;
+    expect(why.getAttribute('aria-controls')).toBe(panel.id);
+    expect(Array.from(panel.querySelectorAll('.calibrai-section-title'), (title) => title.textContent)).toEqual([
+      'Verification summary',
+      'Agent agreement',
+      'Key findings',
+      'Potential issues',
+      'Uncertainty',
+      'Verification status',
+    ]);
+
+    await act(async () => panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(why.getAttribute('aria-expanded')).toBe('false');
+    expect(view.querySelector('.calibrai-panel')).toBeNull();
+    expect(document.activeElement).toBe(why);
     expect(onEvent.mock.calls).toEqual([['signal_shown'], ['explanation_opened']]);
   });
 
@@ -167,13 +186,13 @@ describe('overlay rendering', () => {
     const view = await render({ signal: fixture('low') });
     const status = view.querySelector('[role="status"]')!;
     expect(status.getAttribute('aria-live')).toBe('polite');
-    expect(status.textContent).toBe('Confidence: check before relying on it. 1 of 5 checks agree.');
+    expect(status.textContent).toBe('Low confidence. Verified: 5 of 5 checks.');
   });
 
   it('has no dismiss button while checking', async () => {
     const view = await render({ signal: fixture('checking') });
     expect(view.querySelectorAll('button')).toHaveLength(0);
-    expect(view.textContent).toContain('Checking answer…');
+    expect(view.textContent).toContain('Checking response…');
   });
 });
 

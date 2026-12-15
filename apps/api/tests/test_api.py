@@ -11,6 +11,19 @@ def consent(client, participant_id, headers, status="granted", version="test-con
     )
 
 
+def research_consent(client, participant_id, headers, status="granted", delete_collected=False):
+    return client.post(
+        "/v1/research-consent",
+        json={
+            "participant_id": str(participant_id),
+            "consent_version": "research-test",
+            "status": status,
+            "delete_collected": delete_collected,
+        },
+        headers=headers,
+    )
+
+
 def signal_payload(participant_id, **overrides):
     payload = {
         "participant_id": str(participant_id),
@@ -103,6 +116,7 @@ def test_events_validate_and_delete_cascades(client, auth_headers):
     participant_id = uuid4()
     headers = auth_headers(participant_id)
     consent(client, participant_id, headers)
+    research_consent(client, participant_id, headers)
     event = client.post(
         "/v1/events",
         json={"participant_id": str(participant_id), "event_type": "signal_shown", "platform": "gemini"},
@@ -125,14 +139,15 @@ def test_duplicate_signal_returns_stored_response(client, auth_headers, monkeypa
     participant_id = uuid4()
     headers = auth_headers(participant_id)
     consent(client, participant_id, headers)
-    first = client.post("/v1/signal", json=signal_payload(participant_id), headers=headers)
+    research_consent(client, participant_id, headers)
+    first = client.post("/v1/signal", json=signal_payload(participant_id, research=True), headers=headers)
     assert first.status_code == 200
 
     def provider_must_not_run():
         raise AssertionError("a revisited answer must not be re-evaluated")
 
     monkeypatch.setattr(signal_route, "get_provider", provider_must_not_run)
-    revisit = client.post("/v1/signal", json=signal_payload(participant_id), headers=headers)
+    revisit = client.post("/v1/signal", json=signal_payload(participant_id, research=True), headers=headers)
     assert revisit.status_code == 200
     assert revisit.json() == first.json()
 
@@ -143,6 +158,7 @@ def test_events_are_rejected_without_current_consent(client, auth_headers):
     event = {"participant_id": str(participant_id), "event_type": "signal_shown", "platform": "claude"}
     assert client.post("/v1/events", json=event, headers=headers).status_code == 403
     assert consent(client, participant_id, headers).status_code == 200
+    assert research_consent(client, participant_id, headers).status_code == 200
     assert client.post("/v1/events", json=event, headers=headers).status_code == 200
     assert consent(client, participant_id, headers, status="withdrawn").status_code == 200
     assert client.post("/v1/events", json=event, headers=headers).status_code == 403

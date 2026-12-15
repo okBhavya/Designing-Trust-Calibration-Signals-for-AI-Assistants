@@ -39,9 +39,19 @@ class Settings(BaseSettings):
     # Optional separate model for claim extraction (CALIBRAI_LLM_EXTRACTION_MODEL); unset uses llm_model.
     llm_extraction_model: str | None = None
     llm_effort: Literal["low", "medium", "high", "max"] = "low"
+    # Independent verification agents (answer samples) per check.
     selfconsistency_samples: int = Field(default=5, ge=2, le=10)
+    # Fewest agents that must complete before a confidence level is given ("Unable to assess" below it).
+    selfconsistency_min_samples: int = Field(default=3, ge=2, le=10)
     selfconsistency_temperature: float = Field(default=0.7, ge=0, le=2)
-    selfconsistency_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    # Deadline for the whole check: claims, agents, comparison and contradiction check.
+    selfconsistency_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    # Budget for one agent, retries included. An agent still running then is marked timed out and
+    # the check goes on with the others.
+    selfconsistency_agent_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+    # Attempts per LLM call: transient failures (rate limits, overload, 5xx, timeouts) are retried
+    # with backoff, never past the deadline.
+    selfconsistency_call_attempts: int = Field(default=2, ge=1, le=4)
     selfconsistency_high_threshold: float = Field(default=0.80, ge=0, le=1)
     selfconsistency_medium_threshold: float = Field(default=0.60, ge=0, le=1)
     evidence_fixture_dir: str = "data/evidence_fixtures"
@@ -84,6 +94,8 @@ class Settings(BaseSettings):
     def validate_selfconsistency_thresholds(self) -> "Settings":
         if self.selfconsistency_medium_threshold > self.selfconsistency_high_threshold:
             raise ValueError("selfconsistency_medium_threshold cannot exceed selfconsistency_high_threshold")
+        if self.selfconsistency_min_samples > self.selfconsistency_samples:
+            raise ValueError("selfconsistency_min_samples cannot exceed selfconsistency_samples")
         return self
 
     def validate_deployment_security(self) -> None:
