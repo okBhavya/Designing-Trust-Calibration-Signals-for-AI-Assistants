@@ -1,4 +1,4 @@
-import type { SignalResponse } from '../core/contracts';
+import type { AgentCheck, SignalResponse, Verification } from '../core/contracts';
 
 /** One signal per overlay state, for the dev preview page and the overlay tests. */
 export interface PreviewFixture {
@@ -11,7 +11,7 @@ export interface PreviewFixture {
 
 type Claim = NonNullable<SignalResponse['claimAssessments']>[number];
 
-const VERSION = 'selfconsistency-v2:gpt-4o-mini';
+const VERSION = 'selfconsistency-v3:claude-haiku-5-5';
 const ids = (list: number[]) => list.map((n) => `sample-${n}`);
 
 /** A self-consistency claim: which of the 5 samples supported or contradicted it. */
@@ -33,6 +33,24 @@ function claim(id: string, text: string | undefined, supported: number[], contra
     supportingSourceIds: ids(supported),
     contradictingSourceIds: ids(contradicted),
   };
+}
+
+/**
+ * A verification block from one letter per check: S supports, P partly supports, C contradicts a
+ * key claim, N no position, D completed (not yet compared), F failed, T timed out.
+ */
+function verification(spec: string, extra: Partial<Verification> = {}): Verification {
+  const stances = { S: 'supports', P: 'partially_supports', C: 'contradicts', N: 'no_position' } as const;
+  const agents: AgentCheck[] = [...spec].map((letter, index) => {
+    const agentId = `sample-${index + 1}`;
+    if (letter === 'F') return { agentId, status: 'failed', failureReason: 'Rate-limited by the AI provider', attempts: 2 };
+    if (letter === 'T') return { agentId, status: 'timed_out', failureReason: 'No response within 15 s', attempts: 1 };
+    const stance = stances[letter as keyof typeof stances] ?? null;
+    return { agentId, status: 'completed', stance, attempts: 1 };
+  });
+  const completed = agents.filter((agent) => agent.status === 'completed').length;
+  const status = completed === 0 ? 'failed' : completed < 3 ? 'insufficient' : completed < agents.length ? 'partially_verified' : 'verified';
+  return { status, agentsTotal: agents.length, agentsCompleted: completed, minRequired: 3, agents, failureStage: null, levelCap: null, ...extra };
 }
 
 const highClaims = [
@@ -71,6 +89,24 @@ export const previewFixtures: PreviewFixture[] = [
       claimAssessments: highClaims,
       explanation: 'All 5 attempts agreed on "The Eiffel Tower was completed in 1889…"',
       modelVersion: VERSION,
+      verification: verification('SSSSS'),
+    },
+  },
+  {
+    id: 'partial',
+    title: 'High, 4 of 5 checks (one rate-limited)',
+    signal: {
+      status: 'signal',
+      confidence: 'high',
+      assessmentState: 'high',
+      score: 1,
+      claimAssessments: [
+        claim('p1', 'Mount Everest is 8,849 metres tall.', [1, 2, 4, 5], []),
+        claim('p2', 'The height was last surveyed jointly by Nepal and China in 2020.', [1, 2, 4], [5]),
+      ],
+      explanation: 'All 4 attempts agreed on "Mount Everest is 8,849 metres tall"',
+      modelVersion: VERSION,
+      verification: verification('SSFSP'),
     },
   },
   {
@@ -84,6 +120,24 @@ export const previewFixtures: PreviewFixture[] = [
       claimAssessments: mediumClaims,
       explanation: '3 of 5 attempts agreed on "The removal was first announced…"; 1 side detail not checked',
       modelVersion: VERSION,
+      verification: verification('SCSSC'),
+    },
+  },
+  {
+    id: 'capped',
+    title: 'Medium (high agreement, key claim unverified)',
+    signal: {
+      status: 'signal',
+      confidence: 'medium',
+      assessmentState: 'medium',
+      score: 1,
+      claimAssessments: [
+        claim('k1', 'The Treaty of Westphalia was signed in 1648.', [1, 2, 3, 4, 5], []),
+        claim('k2', 'It ended the Eighty Years’ War between Spain and the Dutch Republic.', [2], []),
+      ],
+      explanation: 'All 5 attempts agreed on "The Treaty of Westphalia was signed in 1648". 1 key claim could not be independently checked.',
+      modelVersion: VERSION,
+      verification: verification('SSSSS', { levelCap: '1 key claim could not be independently checked.' }),
     },
   },
   {
@@ -97,6 +151,7 @@ export const previewFixtures: PreviewFixture[] = [
       claimAssessments: lowClaims,
       explanation: '1 of 5 attempts agreed on "The maximum adult dose…"',
       modelVersion: VERSION,
+      verification: verification('CCSCC'),
     },
   },
   {
@@ -150,6 +205,34 @@ export const previewFixtures: PreviewFixture[] = [
       score: null,
       explanation: 'The checking model did not respond.',
       modelVersion: VERSION,
+    },
+  },
+  {
+    id: 'unable',
+    title: 'Unable to assess (2 of 5 checks)',
+    retry: true,
+    signal: {
+      status: 'signal',
+      confidence: null,
+      assessmentState: 'unavailable',
+      score: null,
+      explanation: 'Only 2 of 5 independent checks completed; at least 3 are needed for a confidence level.',
+      modelVersion: VERSION,
+      verification: verification('DFTFD'),
+    },
+  },
+  {
+    id: 'failed',
+    title: 'Verification failed (all checks)',
+    retry: true,
+    signal: {
+      status: 'signal',
+      confidence: null,
+      assessmentState: 'unavailable',
+      score: null,
+      explanation: 'None of the 5 independent checks completed, so no confidence level is given.',
+      modelVersion: VERSION,
+      verification: verification('FFFFF'),
     },
   },
   { id: 'error', title: 'Error (with retry)', signal: { status: 'error', modelVersion: 'api' }, retry: true },

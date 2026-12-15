@@ -161,11 +161,11 @@ describe('bug 3: overlay events', () => {
     });
     expect(onEvent.mock.calls).toEqual([['signal_shown']]);
 
-    const pill = () => host.shadowRoot!.querySelector<HTMLButtonElement>('button.calibrai-pill')!;
-    await act(async () => pill().click());
-    expect(pill().getAttribute('aria-expanded')).toBe('true');
-    await act(async () => pill().click());
-    expect(pill().getAttribute('aria-expanded')).toBe('false');
+    const why = () => host.shadowRoot!.querySelector<HTMLButtonElement>('button.calibrai-why')!;
+    await act(async () => why().click());
+    expect(why().getAttribute('aria-expanded')).toBe('true');
+    await act(async () => why().click());
+    expect(why().getAttribute('aria-expanded')).toBe('false');
     expect(onEvent.mock.calls).toEqual([['signal_shown'], ['explanation_opened']]);
 
     const dismiss = host.shadowRoot!.querySelector<HTMLButtonElement>('button[aria-label="Dismiss confidence signal"]')!;
@@ -194,7 +194,7 @@ describe('bug 7: nullable score', () => {
         modelVersion: 'reliability-fixture-v1',
       });
     });
-    expect(host.shadowRoot!.textContent).toContain('Not checkable');
+    expect(host.shadowRoot!.textContent).toContain('Unable to assess');
   });
 });
 

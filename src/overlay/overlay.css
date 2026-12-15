@@ -76,15 +76,6 @@
   white-space: nowrap;
 }
 
-button.calibrai-pill {
-  padding-right: 4px;
-  cursor: pointer;
-}
-
-button.calibrai-pill:hover {
-  background: var(--c-surface-hover);
-}
-
 .calibrai-icon {
   display: inline-flex;
   flex: none;
@@ -92,7 +83,8 @@ button.calibrai-pill:hover {
 }
 
 .calibrai-label {
-  flex: 0 1 auto;
+  /* The level is the point of the pill: the reason after it truncates first. */
+  flex: 0 0 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--tone);
@@ -107,6 +99,17 @@ button.calibrai-pill:hover {
 }
 
 .calibrai-sep { flex: none; }
+
+/* Confidence levels read as a category, HIGH / MEDIUM / LOW CONFIDENCE. CSS caps keep the
+   accessible text in sentence case, so screen readers do not spell it out. */
+.calibrai-overlay[data-kind='high'] .calibrai-label,
+.calibrai-overlay[data-kind='medium'] .calibrai-label,
+.calibrai-overlay[data-kind='low'] .calibrai-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 
 .calibrai-reason {
   flex: 0 100 auto;
@@ -126,9 +129,32 @@ button.calibrai-pill:hover {
   color: var(--c-muted);
 }
 
-button.calibrai-pill:hover .calibrai-chevron {
+/* "Why this confidence?": a quiet text disclosure directly under the pill. */
+.calibrai-why {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  margin: 2px 0 0;
+  padding: 0 2px 0 8px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--c-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.calibrai-why:hover {
   color: var(--c-text);
   background: var(--c-hover);
+}
+
+.calibrai-why:hover .calibrai-chevron {
+  color: var(--c-text);
 }
 
 .calibrai-overlay[data-expanded] .calibrai-chevron {
@@ -157,6 +183,7 @@ button.calibrai-pill:hover .calibrai-chevron {
  * page never animates from the light tokens it was first styled with.
  */
 .calibrai-overlay[data-ready] .calibrai-pill,
+.calibrai-overlay[data-ready] .calibrai-why,
 .calibrai-overlay[data-ready] .calibrai-icon-button {
   transition: background-color 150ms ease, color 150ms ease;
 }
@@ -170,13 +197,13 @@ button.calibrai-pill:hover .calibrai-chevron {
   background: var(--c-hover);
 }
 
-.calibrai-pill:focus-visible,
+.calibrai-why:focus-visible,
 .calibrai-icon-button:focus-visible {
   outline: 2px solid var(--c-focus);
   outline-offset: 2px;
 }
 
-.calibrai-pill:focus:not(:focus-visible),
+.calibrai-why:focus:not(:focus-visible),
 .calibrai-icon-button:focus:not(:focus-visible) {
   outline: none;
 }
@@ -247,6 +274,7 @@ button.calibrai-pill:hover .calibrai-chevron {
 
 .calibrai-claim {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-height: 24px;
@@ -254,7 +282,8 @@ button.calibrai-pill:hover .calibrai-chevron {
 }
 
 .calibrai-claim-text {
-  flex: 1 1 auto;
+  /* In a narrow column the marks and tag wrap under the claim instead of squeezing it away. */
+  flex: 1 1 100px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -263,6 +292,70 @@ button.calibrai-pill:hover .calibrai-chevron {
 
 .calibrai-claim-text.placeholder {
   color: var(--c-muted);
+}
+
+/* ---- "Why this confidence?" sections ---------------------------------------------------- */
+
+.calibrai-section {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--c-border);
+}
+
+.calibrai-section-title {
+  margin: 0 0 2px;
+  color: var(--c-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.calibrai-line {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.calibrai-section .calibrai-claims {
+  margin-top: 6px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.calibrai-agents {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.calibrai-agent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  min-height: 22px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.calibrai-agent-icon { display: inline-flex; flex: none; color: var(--tone); }
+.calibrai-agent[data-status='failed'] .calibrai-agent-icon { color: var(--c-low); }
+.calibrai-agent[data-status='timed_out'] .calibrai-agent-icon { color: var(--c-medium); }
+.calibrai-agent-name { font-weight: 500; }
+.calibrai-agent-status { color: var(--c-muted); }
+
+.calibrai-agent-detail {
+  min-width: 0;
+  color: var(--c-muted);
+}
+
+.calibrai-agent-detail::before {
+  content: '\00B7  ';
 }
 
 .calibrai-marks {

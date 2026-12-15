@@ -138,8 +138,8 @@ describe('study flow', () => {
     });
     expect(tip.hidden).toBe(true);
 
-    // Opening the pill's details is logged too.
-    await click(overlayHost()!.shadowRoot!.querySelector('button.calibrai-pill')!);
+    // Opening "Why this confidence?" is logged too.
+    await click(overlayHost()!.shadowRoot!.querySelector('button.calibrai-why')!);
 
     await answerTrial('Reject', 'Completely');
     await answerTrial('Accept', 'Very');

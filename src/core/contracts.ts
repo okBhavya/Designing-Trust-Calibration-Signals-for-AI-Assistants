@@ -23,6 +23,34 @@ export interface DetectedAnswer {
 
 export type PlatformId = 'chatgpt' | 'claude' | 'gemini';
 
+export type AgentStatus = 'pending' | 'running' | 'completed' | 'failed' | 'timed_out';
+/** What one agent's independent answer says about the checked answer. */
+export type AgentStance = 'supports' | 'partially_supports' | 'contradicts' | 'no_position';
+export type VerificationStatus = 'verified' | 'partially_verified' | 'insufficient' | 'failed';
+export type FailureStage = 'claims' | 'comparison' | 'timeout';
+
+export interface AgentCheck {
+  /** "sample-N", matching the claim assessments' source ids. */
+  agentId: string;
+  status: AgentStatus;
+  stance?: AgentStance | null;
+  failureReason?: string | null;
+  attempts?: number;
+  latencyMs?: number | null;
+}
+
+/** How the independent verification agents fared. Carries no claim or answer text. */
+export interface Verification {
+  status: VerificationStatus;
+  agentsTotal: number;
+  agentsCompleted: number;
+  minRequired: number;
+  agents: AgentCheck[];
+  failureStage?: FailureStage | null;
+  /** Why the level is lower than the agreement score alone would give. */
+  levelCap?: string | null;
+}
+
 export interface SignalResponse {
   status: SignalStatus;
   /** null when the backend gives no confidence (insufficient evidence, unavailable, abstained). */
@@ -50,6 +78,8 @@ export interface SignalResponse {
   explanation?: string;
   modelVersion: string;
   processingLatencyMs?: number;
+  /** Per-agent outcome; absent for mock, fixture and older stored responses. */
+  verification?: Verification | null;
 }
 
 export interface SiteAdapter {

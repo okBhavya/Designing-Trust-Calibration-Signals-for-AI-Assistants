@@ -10,14 +10,15 @@ import {
 } from 'react';
 import type { SignalResponse } from '../core/contracts';
 import type { OverlayEventType } from '../core/events';
-import { ChevronIcon, CloseIcon, LevelIcon, RetryIcon, VerdictMark } from './icons';
+import { AgentStatusIcon, ChevronIcon, CloseIcon, LevelIcon, RetryIcon, VerdictMark } from './icons';
 import { detectHostTheme, measureAnswerColumn, watchHostTheme, type OverlayTheme } from './theme';
 import {
   CLAIM_STATE_LABELS,
   describeSignal,
-  pillAriaLabel,
   statusText,
   verdictSummary,
+  type ClaimRow,
+  type DetailSection,
   type OverlayView,
 } from './viewModel';
 
@@ -26,7 +27,7 @@ export interface OverlayProps {
   onEvent?: (eventType: OverlayEventType) => void;
   /** Forces a theme instead of reading the host page background (previews, study harness). */
   theme?: OverlayTheme;
-  /** When set, the "couldn't check" state offers a retry button that calls it. */
+  /** When set, the "couldn't check" / "unable to assess" states offer a retry button that calls it. */
   onRetry?: () => void;
   /** Starts with the details panel open (previews only; emits no event). */
   defaultExpanded?: boolean;
@@ -80,7 +81,7 @@ export function Overlay({ signal, onEvent, theme: forcedTheme, onRetry, defaultE
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [dismissed, setDismissed] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const pillRef = useRef<HTMLButtonElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   const { theme, column, ready } = useHostLayout(rootRef, forcedTheme);
   const view = describeSignal(signal);
@@ -100,29 +101,12 @@ export function Overlay({ signal, onEvent, theme: forcedTheme, onRetry, defaultE
     if (event.key === 'Escape' && isOpen) {
       event.stopPropagation();
       setExpanded(false);
-      pillRef.current?.focus();
+      toggleRef.current?.focus();
     }
   };
   const style = column
     ? ({ '--calibrai-inset': `${column.inset}px`, '--calibrai-column': `${column.width}px` } as CSSProperties)
     : undefined;
-
-  const pillContent = (
-    <>
-      <span className="calibrai-icon">
-        <LevelIcon kind={view.kind} />
-      </span>
-      <span className="calibrai-label">{view.label}</span>
-      {view.reason && (
-        <>
-          <span className="calibrai-sep" aria-hidden="true">
-            ·
-          </span>
-          <span className="calibrai-reason">{view.reason}</span>
-        </>
-      )}
-    </>
-  );
 
   return (
     <div
@@ -140,26 +124,19 @@ export function Overlay({ signal, onEvent, theme: forcedTheme, onRetry, defaultE
         {statusText(view)}
       </span>
       <div className="calibrai-bar">
-        {view.expandable ? (
-          <button
-            ref={pillRef}
-            type="button"
-            className="calibrai-pill"
-            aria-expanded={isOpen}
-            aria-controls={isOpen ? panelId : undefined}
-            aria-label={pillAriaLabel(view, isOpen)}
-            onClick={toggle}
-          >
-            {pillContent}
-            <span className="calibrai-chevron" aria-hidden="true">
-              <ChevronIcon />
-            </span>
-          </button>
-        ) : (
-          <div className="calibrai-pill" aria-hidden="true">
-            {pillContent}
-          </div>
-        )}
+        {/* The indicator itself; the live region above carries its text for screen readers. */}
+        <div className="calibrai-pill" aria-hidden="true">
+          <span className="calibrai-icon">
+            <LevelIcon kind={view.kind} />
+          </span>
+          <span className="calibrai-label">{view.label}</span>
+          {view.reason && (
+            <>
+              <span className="calibrai-sep">·</span>
+              <span className="calibrai-reason">{view.reason}</span>
+            </>
+          )}
+        </div>
         {view.kind === 'unavailable' && onRetry && (
           <button type="button" className="calibrai-icon-button" aria-label="Try checking this answer again" title="Try again" onClick={onRetry}>
             <RetryIcon />
@@ -180,7 +157,75 @@ export function Overlay({ signal, onEvent, theme: forcedTheme, onRetry, defaultE
           </button>
         )}
       </div>
+      {view.expandable && (
+        <button
+          ref={toggleRef}
+          type="button"
+          className="calibrai-why"
+          aria-expanded={isOpen}
+          aria-controls={isOpen ? panelId : undefined}
+          onClick={toggle}
+        >
+          <span>{view.toggleLabel}</span>
+          <span className="calibrai-chevron" aria-hidden="true">
+            <ChevronIcon />
+          </span>
+        </button>
+      )}
       {isOpen && <Panel id={panelId} view={view} modelVersion={signal.modelVersion} />}
+    </div>
+  );
+}
+
+function ClaimList({ claims, label }: { claims: ClaimRow[]; label: string }) {
+  return (
+    <ul className="calibrai-claims" aria-label={label}>
+      {claims.map((claim) => (
+        <li key={claim.key} className="calibrai-claim" data-tone={claim.tone}>
+          <span className={`calibrai-claim-text${claim.hasText ? '' : ' placeholder'}`} title={claim.text}>
+            {claim.text}
+          </span>
+          {claim.verdicts.length > 0 && (
+            <span className="calibrai-marks" role="img" aria-label={verdictSummary(claim)} title={verdictSummary(claim)}>
+              {claim.verdicts.map((verdict, index) => (
+                <VerdictMark key={index} verdict={verdict} />
+              ))}
+            </span>
+          )}
+          <span className="calibrai-tag">{CLAIM_STATE_LABELS[claim.state]}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Section({ section, idBase }: { section: DetailSection; idBase: string }) {
+  const titleId = `${idBase}-${section.id}`;
+  return (
+    <div className="calibrai-section" data-section={section.id} role="group" aria-labelledby={titleId}>
+      <p className="calibrai-section-title" id={titleId}>
+        {section.title}
+      </p>
+      {section.lines.map((line, index) => (
+        <p key={index} className="calibrai-line">
+          {line}
+        </p>
+      ))}
+      {section.claims.length > 0 && <ClaimList claims={section.claims} label={section.title} />}
+      {section.agents.length > 0 && (
+        <ul className="calibrai-agents" aria-label="Status of each check">
+          {section.agents.map((agent) => (
+            <li key={agent.key} className="calibrai-agent" data-status={agent.status} data-tone={agent.tone}>
+              <span className="calibrai-agent-icon" aria-hidden="true">
+                <AgentStatusIcon status={agent.status} />
+              </span>
+              <span className="calibrai-agent-name">{agent.name}</span>
+              <span className="calibrai-agent-status">{agent.statusLabel}</span>
+              {agent.detail && <span className="calibrai-agent-detail">{agent.detail}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -188,30 +233,14 @@ export function Overlay({ signal, onEvent, theme: forcedTheme, onRetry, defaultE
 function Panel({ id, view, modelVersion }: { id: string; view: OverlayView; modelVersion: string }) {
   const samples = view.sampleCount;
   return (
-    <div id={id} className="calibrai-panel" role="region" aria-label="Confidence details">
+    <div id={id} className="calibrai-panel" role="region" aria-label={view.toggleLabel}>
       {/* The clip collapses to zero height for the reveal animation; the card holds the chrome. */}
       <div className="calibrai-panel-clip">
         <div className="calibrai-card">
           {view.sentence && <p className="calibrai-sentence">{view.sentence}</p>}
-          {view.claims.length > 0 && (
-            <ul className="calibrai-claims" aria-label="Checked claims, weakest first">
-              {view.claims.map((claim) => (
-                <li key={claim.key} className="calibrai-claim" data-tone={claim.tone}>
-                  <span className={`calibrai-claim-text${claim.hasText ? '' : ' placeholder'}`} title={claim.text}>
-                    {claim.text}
-                  </span>
-                  {claim.verdicts.length > 0 && (
-                    <span className="calibrai-marks" role="img" aria-label={verdictSummary(claim)} title={verdictSummary(claim)}>
-                      {claim.verdicts.map((verdict, index) => (
-                        <VerdictMark key={index} verdict={verdict} />
-                      ))}
-                    </span>
-                  )}
-                  <span className="calibrai-tag">{CLAIM_STATE_LABELS[claim.state]}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          {view.sections.length > 0
+            ? view.sections.map((section) => <Section key={section.id} section={section} idBase={id} />)
+            : view.claims.length > 0 && <ClaimList claims={view.claims} label="Checked claims, weakest first" />}
           <div className="calibrai-footer">
             {samples ? (
               <div className="calibrai-legend" aria-hidden="true">
@@ -228,7 +257,7 @@ function Panel({ id, view, modelVersion }: { id: string; view: OverlayView; mode
             ) : null}
             <p>
               {samples
-                ? `Checked by comparing ${samples} independent AI answers. This can be wrong.`
+                ? `Compared ${samples} independent AI answers. Confidence levels are not calibrated probabilities and can be wrong.`
                 : 'This signal can be wrong.'}
             </p>
             <p className="calibrai-version">Model: {modelVersion}</p>
