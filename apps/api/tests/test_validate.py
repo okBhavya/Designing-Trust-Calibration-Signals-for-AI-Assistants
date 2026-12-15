@@ -199,7 +199,9 @@ def test_results_from_another_engine_version_are_re_run(tmp_path, monkeypatch):
         {"id": "q2", "question": "Which city has the Eiffel Tower?", "gold_answers": ["Paris"], "source": "nq_open"},
     ]
     results = tmp_path / "results.jsonl"
-    current = "selfconsistency-v2:fake-model"
+    from app.services.selfconsistency_service import MODEL_VERSION_PREFIX
+
+    current = f"{MODEL_VERSION_PREFIX}:fake-model"
     old = {**row(1, "correct", 1.0), "id": "q1", "model_version": "selfconsistency-v1:fake-model"}
     kept = {**row(2, "correct", 1.0), "id": "q2", "model_version": current}
     results.write_text(json.dumps(old) + "\n" + json.dumps(kept) + "\n", encoding="utf-8")
