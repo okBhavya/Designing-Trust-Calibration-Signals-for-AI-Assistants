@@ -43,6 +43,13 @@ export default defineContentScript({
         const target = adapter.getMountTarget(detected.container);
         const placeholderVersion = modeModelVersion(await readRuntimeMode());
         const host = mountOverlay(target, { status: 'checking', modelVersion: placeholderVersion });
+        // Retrying is always the user's choice: the answer is forgotten only when Retry is clicked,
+        // so a failing provider is never re-sent the same answer on every page mutation.
+        const container = detected.container;
+        const retry = () => {
+          duplicates.forget(container);
+          scheduler.scanNow();
+        };
         try {
           const request: CaptureRequest = {
             type: 'capture-answer',
@@ -60,8 +67,11 @@ export default defineContentScript({
           }
           const signal = response.signal;
           const platform = detected.platform;
+          // "unavailable" (too few checks completed, or a shared step failed) can succeed on retry.
+          const retryable = signal.assessmentState === 'unavailable';
           mountOverlay(target, signal, {
             answerHash,
+            onRetry: retryable ? retry : undefined,
             onEvent: (eventType) =>
               sendOverlayEvent(
                 {
@@ -79,11 +89,9 @@ export default defineContentScript({
         } catch (error) {
           console.error('CalibrAI signal processing failed', error);
           diagnostic('signal-failed', { platform: detected.platform });
-          duplicates.forget(detected.container);
-          // The answer is forgotten above, so a fresh scan captures and checks it again.
           mountOverlay(target, { status: 'error', modelVersion: placeholderVersion }, {
             answerHash,
-            onRetry: () => scheduler.scanNow(),
+            onRetry: retry,
           });
         }
         host.dataset.answerHash = answerHash;

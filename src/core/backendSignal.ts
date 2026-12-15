@@ -4,11 +4,17 @@ import type { ExtensionRuntimeConfig } from './runtimeConfig';
 import { getCachedSignal, storeCachedSignal, type SignalCacheStorage } from './signalCache';
 
 /**
- * How long the background worker waits for POST /v1/signal. The selfconsistency provider makes
- * 7 LLM calls (about 8-20 s); the backend gives up at 20 s, so this leaves headroom.
- * The overlay keeps showing "Checking answer" for the whole wait.
+ * How long the background worker waits for POST /v1/signal. The selfconsistency provider runs 5
+ * independent agents plus extraction and comparison calls (about 8-25 s); the backend gives each
+ * agent 15 s and the whole check 30 s, then answers with whatever completed. This leaves headroom
+ * for the network and a slow-starting server. The overlay shows "Checking response…" meanwhile.
  */
-export const BACKEND_SIGNAL_TIMEOUT_MS = 25_000;
+export const BACKEND_SIGNAL_TIMEOUT_MS = 45_000;
+
+export interface BackendSignalOptions {
+  /** The participant's local research setting; the server also needs its own consent record. */
+  research?: boolean;
+}
 
 export function resolveApiEndpoint(config: ExtensionRuntimeConfig): string {
   if (!config.participantId || !config.sessionToken) {
@@ -25,6 +31,7 @@ export async function requestBackendSignal(
   request: CaptureRequest,
   config: ExtensionRuntimeConfig,
   fetchImpl: typeof fetch = fetch,
+  options: BackendSignalOptions = {},
 ): Promise<SignalResponse> {
   const base = resolveApiEndpoint(config);
   const controller = new AbortController();
@@ -42,6 +49,7 @@ export async function requestBackendSignal(
         answer_hash: request.answerHash,
         prompt: request.prompt,
         answer: request.answer,
+        research: options.research === true,
       }),
       signal: controller.signal,
     });
@@ -64,10 +72,11 @@ export async function requestCachedBackendSignal(
   config: ExtensionRuntimeConfig,
   storage: SignalCacheStorage,
   fetchImpl: typeof fetch = fetch,
+  options: BackendSignalOptions = {},
 ): Promise<SignalResponse> {
   const cached = await getCachedSignal(storage, config.participantId, request.answerHash);
   if (cached) return cached;
-  const signal = await requestBackendSignal(request, config, fetchImpl);
+  const signal = await requestBackendSignal(request, config, fetchImpl, options);
   await storeCachedSignal(storage, config.participantId, request.answerHash, signal);
   return signal;
 }
