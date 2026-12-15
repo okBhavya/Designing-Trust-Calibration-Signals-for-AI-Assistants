@@ -29,7 +29,8 @@
           "sentenceIndex": 0
         }
       ],
-      "status": "signal"
+      "status": "signal",
+      "verification": null
     },
     "fixture_medium_with_flags": {
       "assessmentState": "medium",
@@ -80,7 +81,8 @@
           "sentenceIndex": 1
         }
       ],
-      "status": "signal"
+      "status": "signal",
+      "verification": null
     },
     "mock": {
       "assessmentState": "abstained",
@@ -91,7 +93,8 @@
       "processingLatencyMs": 0,
       "score": 0.85,
       "sentenceFlags": [],
-      "status": "signal"
+      "status": "signal",
+      "verification": null
     },
     "provider_unavailable": {
       "assessmentState": "unavailable",
@@ -102,7 +105,160 @@
       "processingLatencyMs": 0,
       "score": null,
       "sentenceFlags": [],
-      "status": "signal"
+      "status": "signal",
+      "verification": null
+    },
+    "selfconsistency_insufficient": {
+      "assessmentState": "unavailable",
+      "claimAssessments": [],
+      "confidence": null,
+      "explanation": "Only 2 of 5 independent checks completed; at least 3 are needed for a confidence level.",
+      "modelVersion": "selfconsistency-v3:fake-model",
+      "processingLatencyMs": 0,
+      "score": null,
+      "sentenceFlags": [],
+      "status": "signal",
+      "verification": {
+        "agents": [
+          {
+            "agentId": "sample-1",
+            "attempts": 1,
+            "failureReason": null,
+            "latencyMs": 0,
+            "stance": null,
+            "status": "completed"
+          },
+          {
+            "agentId": "sample-2",
+            "attempts": 1,
+            "failureReason": "The request to the AI provider failed",
+            "latencyMs": 0,
+            "stance": null,
+            "status": "failed"
+          },
+          {
+            "agentId": "sample-3",
+            "attempts": 1,
+            "failureReason": "The request to the AI provider failed",
+            "latencyMs": 0,
+            "stance": null,
+            "status": "failed"
+          },
+          {
+            "agentId": "sample-4",
+            "attempts": 1,
+            "failureReason": null,
+            "latencyMs": 0,
+            "stance": null,
+            "status": "completed"
+          },
+          {
+            "agentId": "sample-5",
+            "attempts": 1,
+            "failureReason": "The request to the AI provider failed",
+            "latencyMs": 0,
+            "stance": null,
+            "status": "failed"
+          }
+        ],
+        "agentsCompleted": 2,
+        "agentsTotal": 5,
+        "failureStage": null,
+        "levelCap": null,
+        "minRequired": 3,
+        "status": "insufficient"
+      }
+    },
+    "selfconsistency_partial": {
+      "assessmentState": "medium",
+      "claimAssessments": [
+        {
+          "assessment": "consistent",
+          "claim": "The Eiffel Tower is in Paris.",
+          "claimId": "clm_f7326e2dd37c",
+          "confidence": "high",
+          "contradictingSourceIds": [],
+          "evidenceStrength": "3 of 3 mentions supported (3 samples)",
+          "supportingSourceIds": [
+            "sample-1",
+            "sample-3",
+            "sample-5"
+          ],
+          "uncertainty": 0.0
+        },
+        {
+          "assessment": "partially_consistent",
+          "claim": "The Eiffel Tower was completed in 1889.",
+          "claimId": "clm_56ad690a4433",
+          "confidence": "medium",
+          "contradictingSourceIds": [
+            "sample-5"
+          ],
+          "evidenceStrength": "2 of 3 mentions supported (3 samples)",
+          "supportingSourceIds": [
+            "sample-1",
+            "sample-3"
+          ],
+          "uncertainty": 0.3333
+        }
+      ],
+      "confidence": "medium",
+      "explanation": "2 of 3 attempts agreed on \"The Eiffel Tower was completed in 1889\".",
+      "modelVersion": "selfconsistency-v3:fake-model",
+      "processingLatencyMs": 0,
+      "score": 0.6666666666666666,
+      "sentenceFlags": [],
+      "status": "signal",
+      "verification": {
+        "agents": [
+          {
+            "agentId": "sample-1",
+            "attempts": 1,
+            "failureReason": null,
+            "latencyMs": 0,
+            "stance": "supports",
+            "status": "completed"
+          },
+          {
+            "agentId": "sample-2",
+            "attempts": 1,
+            "failureReason": "The request to the AI provider failed",
+            "latencyMs": 0,
+            "stance": null,
+            "status": "failed"
+          },
+          {
+            "agentId": "sample-3",
+            "attempts": 1,
+            "failureReason": null,
+            "latencyMs": 0,
+            "stance": "supports",
+            "status": "completed"
+          },
+          {
+            "agentId": "sample-4",
+            "attempts": 1,
+            "failureReason": "Returned an empty answer",
+            "latencyMs": 0,
+            "stance": null,
+            "status": "failed"
+          },
+          {
+            "agentId": "sample-5",
+            "attempts": 1,
+            "failureReason": null,
+            "latencyMs": 0,
+            "stance": "contradicts",
+            "status": "completed"
+          }
+        ],
+        "agentsCompleted": 3,
+        "agentsTotal": 5,
+        "failureStage": null,
+        "levelCap": null,
+        "minRequired": 3,
+        "status": "partially_verified"
+      }
     },
     "selfconsistency_with_flags": {
       "assessmentState": "low",
@@ -155,7 +311,7 @@
       ],
       "confidence": "low",
       "explanation": "2 of 5 attempts agreed on \"The Eiffel Tower was completed in 1889\"; 1 side detail not checked.",
-      "modelVersion": "selfconsistency-v2:fake-model",
+      "modelVersion": "selfconsistency-v3:fake-model",
       "processingLatencyMs": 0,
       "score": 0.4,
       "sentenceFlags": [
@@ -168,7 +324,57 @@
           "sentenceIndex": 1
         }
       ],
-      "status": "signal"
+      "status": "signal",
+      "verification": {
+        "agents": [
+          {
+            "agentId": "sample-1",
+            "attempts": 1,
+            "failureReason": null,
+            "latencyMs": 0,
+            "stance": "supports",
+            "status": "completed"
+          },
+          {
+            "agentId": "sample-2",
+            "attempts": 1,
+            "failureReason": null,
+            "latencyMs": 0,
+            "stance": "supports",
+            "status": "completed"
+          },
+          {
+            "agentId": "sample-3",
+            "attempts": 1,
+            "failureReason": null,
+            "latencyMs": 0,
+            "stance": "contradicts",
+            "status": "completed"
+          },
+          {
+            "agentId": "sample-4",
+            "attempts": 1,
+            "failureReason": null,
+            "latencyMs": 0,
+            "stance": "contradicts",
+            "status": "completed"
+          },
+          {
+            "agentId": "sample-5",
+            "attempts": 1,
+            "failureReason": null,
+            "latencyMs": 0,
+            "stance": "contradicts",
+            "status": "completed"
+          }
+        ],
+        "agentsCompleted": 5,
+        "agentsTotal": 5,
+        "failureStage": null,
+        "levelCap": null,
+        "minRequired": 3,
+        "status": "verified"
+      }
     }
   }
 }
