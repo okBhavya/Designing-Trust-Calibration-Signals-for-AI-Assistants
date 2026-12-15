@@ -20,6 +20,7 @@ function Popup() {
       <p>Trust calibration signals for AI answers.</p>
       <p className="status"><span /> {status}</p>
       <a href={browser.runtime.getURL('/options.html')}>Open settings</a>
+      <a href={browser.runtime.getURL('/options.html#research')}>Research participation</a>
     </main>
   );
 }
