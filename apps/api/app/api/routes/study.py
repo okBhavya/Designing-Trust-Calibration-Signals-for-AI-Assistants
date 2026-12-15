@@ -5,6 +5,7 @@ that is already stored returns it with created=false instead of failing or writi
 """
 
 import hmac
+from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -45,6 +46,10 @@ def enroll(request: StudyEnrollRequest, db: Session = Depends(get_db)) -> StudyE
         id=uuid4(),
         consent_version=settings.consent_version,
         consent_status="granted",
+        # The study's consent form is a research consent form, agreed to just now.
+        research_consent_status="granted",
+        research_consent_version=settings.consent_version,
+        research_consent_updated_at=datetime.now(timezone.utc),
         condition=assign_condition(db),
     )
     db.add(participant)

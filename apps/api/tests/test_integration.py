@@ -95,6 +95,12 @@ def test_reliability_fixture_provider_is_feature_flagged_and_does_not_store_raw_
         },
         headers=headers,
     ).status_code == 200
+    # Results are kept (and replayed) only for research participants.
+    assert client.post(
+        "/v1/research-consent",
+        json={"participant_id": str(participant_id), "consent_version": "research-test", "status": "granted"},
+        headers=headers,
+    ).status_code == 200
     monkeypatch.setattr(get_settings(), "signal_provider", "reliability_fixture")
     payload = {
         "participant_id": str(participant_id),
@@ -102,6 +108,7 @@ def test_reliability_fixture_provider_is_feature_flagged_and_does_not_store_raw_
         "answer_hash": "d" * 64,
         "prompt": "What is the moon made of?",
         "answer": "The moon is made of cheese.",
+        "research": True,
     }
     response = client.post("/v1/signal", json=payload, headers=headers)
     assert response.status_code == 200
